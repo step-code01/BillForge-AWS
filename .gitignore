@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+backend/.local_data/
+*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+.env
+.env.*
+
+# Build & Deploy artifacts
+dist/
+.build/
+*.zip

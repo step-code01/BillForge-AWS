@@ -1,0 +1,601 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  BillForge: Event-Driven Cloud Batch Invoice Generator & QR Verification Engine on AWS
+  (S3, SQS + DLQ, SNS + CloudWatch Alarm, DynamoDB Single-Table, SSM Parameter Store,
+  Amazon SES Dispatch, Least-Privilege IAM, 3 Python 3.12 Lambda Functions, API Gateway HTTP API v2,
+  and CloudWatch Dashboard).
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: billforge
+    AllowedPattern: "^[a-z0-9-]+$"
+  ArtifactsBucket:
+    Type: String
+    Description: S3 bucket holding packaged Lambda zip artifact
+  LambdaZipKey:
+    Type: String
+    Description: S3 key of the packaged Lambda deployment zip
+  SigningSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: HMAC-SHA256 secret key stored in AWS SSM Parameter Store
+  FrontendBaseUrl:
+    Type: String
+    Default: ""
+    Description: Optional override for the frontend URL encoded in QR codes
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email address subscribed to the SNS DLQ failure alerts topic
+  SenderEmail:
+    Type: String
+    Default: ""
+    Description: Optional verified Amazon SES sender email for automated invoice/digest dispatch
+
+Conditions:
+  HasCustomFrontendUrl: !Not [!Equals [!Ref FrontendBaseUrl, ""]]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # 1. AWS SSM Parameter Store (HMAC Signing Secret)
+  # ---------------------------------------------------------------------------
+  BillForgeSigningSecretParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/signing-secret"
+      Type: String
+      Value: !Ref SigningSecret
+      Description: HMAC-SHA256 signing secret for BillForge QR verification
+
+  # ---------------------------------------------------------------------------
+  # 2. Amazon DynamoDB Single-Table Store
+  # ---------------------------------------------------------------------------
+  BillForgeTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${ProjectName}-table"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  # ---------------------------------------------------------------------------
+  # 3. Amazon SQS Queue & Dead-Letter Queue + SNS DLQ Alarm
+  # ---------------------------------------------------------------------------
+  BillForgeInvoiceDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${ProjectName}-invoice-dlq"
+      MessageRetentionPeriod: 1209600
+
+  BillForgeInvoiceQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${ProjectName}-invoice-queue"
+      VisibilityTimeout: 180
+      MessageRetentionPeriod: 345600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt BillForgeInvoiceDLQ.Arn
+        maxReceiveCount: 3
+
+  BillForgeAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${ProjectName}-dlq-alerts"
+      DisplayName: BillForge Invoice Failure Alerts
+
+  BillForgeAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref BillForgeAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  BillForgeDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-dlq-messages-visible"
+      AlarmDescription: Fires when failed invoice jobs land in the SQS Dead-Letter Queue after 3 retries
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt BillForgeInvoiceDLQ.QueueName
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref BillForgeAlertsTopic
+
+  # ---------------------------------------------------------------------------
+  # 4. Frontend Static Hosting S3 Bucket (React SPA)
+  # ---------------------------------------------------------------------------
+  BillForgeFrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-portal-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        IgnorePublicAcls: false
+        BlockPublicPolicy: false
+        RestrictPublicBuckets: false
+      WebsiteConfiguration:
+        IndexDocument: index.html
+        ErrorDocument: index.html
+
+  BillForgeFrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref BillForgeFrontendBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PublicReadFrontendAssets
+            Effect: Allow
+            Principal: "*"
+            Action: "s3:GetObject"
+            Resource: !Sub "${BillForgeFrontendBucket.Arn}/*"
+
+  # ---------------------------------------------------------------------------
+  # 5. Least-Privilege IAM Roles (One Scoped Role per Lambda Function)
+  # ---------------------------------------------------------------------------
+  ApiHandlerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-api-handler-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: "sts:AssumeRole"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ApiHandlerLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: DynamoDBApiAccess
+                Effect: Allow
+                Action:
+                  - "dynamodb:GetItem"
+                  - "dynamodb:PutItem"
+                  - "dynamodb:UpdateItem"
+                  - "dynamodb:Query"
+                Resource:
+                  - !GetAtt BillForgeTable.Arn
+                  - !Sub "${BillForgeTable.Arn}/index/*"
+              - Sid: S3PresignPutUploads
+                Effect: Allow
+                Action: "s3:PutObject"
+                Resource: !Sub "arn:aws:s3:::${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}/uploads/*"
+              - Sid: S3PresignGetInvoices
+                Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "arn:aws:s3:::${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}/invoices/*"
+              - Sid: S3ExportsReadWrite
+                Effect: Allow
+                Action:
+                  - "s3:PutObject"
+                  - "s3:GetObject"
+                Resource: !Sub "arn:aws:s3:::${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}/exports/*"
+              - Sid: SsmReadSigningSecret
+                Effect: Allow
+                Action: "ssm:GetParameter"
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectName}/signing-secret"
+              - Sid: SesDispatchEmails
+                Effect: Allow
+                Action:
+                  - "ses:SendEmail"
+                  - "ses:SendRawEmail"
+                Resource: "*"
+
+  BatchIngestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-batch-ingest-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: "sts:AssumeRole"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: BatchIngestLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadRawCsvUploads
+                Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "arn:aws:s3:::${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}/uploads/*"
+              - Sid: ReadAndWriteInitialBatchAndInvoices
+                Effect: Allow
+                Action:
+                  - "dynamodb:GetItem"
+                  - "dynamodb:PutItem"
+                  - "dynamodb:BatchWriteItem"
+                Resource: !GetAtt BillForgeTable.Arn
+              - Sid: EnqueueInvoiceJobs
+                Effect: Allow
+                Action: "sqs:SendMessage"
+                Resource: !GetAtt BillForgeInvoiceQueue.Arn
+              - Sid: SsmReadSigningSecret
+                Effect: Allow
+                Action: "ssm:GetParameter"
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectName}/signing-secret"
+
+  PdfWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-pdf-worker-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: "sts:AssumeRole"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: PdfWorkerLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ConsumeInvoiceQueue
+                Effect: Allow
+                Action:
+                  - "sqs:ReceiveMessage"
+                  - "sqs:DeleteMessage"
+                  - "sqs:GetQueueAttributes"
+                Resource: !GetAtt BillForgeInvoiceQueue.Arn
+              - Sid: WriteGeneratedPdfs
+                Effect: Allow
+                Action: "s3:PutObject"
+                Resource: !Sub "arn:aws:s3:::${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}/invoices/*"
+              - Sid: UpdateInvoiceProgressAndEmailLogs
+                Effect: Allow
+                Action:
+                  - "dynamodb:PutItem"
+                  - "dynamodb:UpdateItem"
+                Resource: !GetAtt BillForgeTable.Arn
+              - Sid: SesDispatchEmails
+                Effect: Allow
+                Action:
+                  - "ses:SendEmail"
+                  - "ses:SendRawEmail"
+                Resource: "*"
+
+  # ---------------------------------------------------------------------------
+  # 6. AWS Lambda Functions & Event Triggers
+  # ---------------------------------------------------------------------------
+  BillForgeApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-api"
+      Runtime: python3.12
+      Handler: api.handler.lambda_handler
+      Role: !GetAtt ApiHandlerRole.Arn
+      Timeout: 29
+      MemorySize: 512
+      Code:
+        S3Bucket: !Ref ArtifactsBucket
+        S3Key: !Ref LambdaZipKey
+      Environment:
+        Variables:
+          BILLFORGE_MODE: aws
+          S3_BUCKET: !Sub "${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}"
+          SQS_QUEUE_URL: !Ref BillForgeInvoiceQueue
+          DDB_TABLE: !Ref BillForgeTable
+          SIGNING_SECRET_PARAM: !Ref BillForgeSigningSecretParam
+          SES_SENDER_EMAIL: !Ref SenderEmail
+          FRONTEND_BASE_URL: !If
+            - HasCustomFrontendUrl
+            - !Ref FrontendBaseUrl
+            - !GetAtt BillForgeFrontendBucket.WebsiteURL
+          PRESIGNED_EXPIRY_SECONDS: "300"
+
+  BillForgeIngestFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-ingest"
+      Runtime: python3.12
+      Handler: ingest.handler.lambda_handler
+      Role: !GetAtt BatchIngestRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      Code:
+        S3Bucket: !Ref ArtifactsBucket
+        S3Key: !Ref LambdaZipKey
+      Environment:
+        Variables:
+          BILLFORGE_MODE: aws
+          S3_BUCKET: !Sub "${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}"
+          SQS_QUEUE_URL: !Ref BillForgeInvoiceQueue
+          DDB_TABLE: !Ref BillForgeTable
+          SIGNING_SECRET_PARAM: !Ref BillForgeSigningSecretParam
+          SES_SENDER_EMAIL: !Ref SenderEmail
+          FRONTEND_BASE_URL: !If
+            - HasCustomFrontendUrl
+            - !Ref FrontendBaseUrl
+            - !GetAtt BillForgeFrontendBucket.WebsiteURL
+
+  BillForgeWorkerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-worker"
+      Runtime: python3.12
+      Handler: worker.handler.lambda_handler
+      Role: !GetAtt PdfWorkerRole.Arn
+      Timeout: 60
+      MemorySize: 512
+      Code:
+        S3Bucket: !Ref ArtifactsBucket
+        S3Key: !Ref LambdaZipKey
+      Environment:
+        Variables:
+          BILLFORGE_MODE: aws
+          S3_BUCKET: !Sub "${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}"
+          SQS_QUEUE_URL: !Ref BillForgeInvoiceQueue
+          DDB_TABLE: !Ref BillForgeTable
+          SES_SENDER_EMAIL: !Ref SenderEmail
+          FRONTEND_BASE_URL: !If
+            - HasCustomFrontendUrl
+            - !Ref FrontendBaseUrl
+            - !GetAtt BillForgeFrontendBucket.WebsiteURL
+
+  IngestLambdaS3Permission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref BillForgeIngestFunction
+      Action: "lambda:InvokeFunction"
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:aws:s3:::${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}"
+
+  BillForgeWorkerEventSource:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt BillForgeInvoiceQueue.Arn
+      FunctionName: !Ref BillForgeWorkerFunction
+      BatchSize: 5
+      MaximumBatchingWindowInSeconds: 1
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+
+  # ---------------------------------------------------------------------------
+  # 7. Private Amazon S3 Bucket (CSV Uploads, Generated PDFs & Batch ZIP Exports)
+  # ---------------------------------------------------------------------------
+  BillForgeStorageBucket:
+    Type: AWS::S3::Bucket
+    DependsOn: IngestLambdaS3Permission
+    Properties:
+      BucketName: !Sub "${ProjectName}-storage-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - "*"
+            AllowedMethods:
+              - GET
+              - PUT
+              - HEAD
+            AllowedOrigins:
+              - "*"
+            ExposedHeaders:
+              - ETag
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireRawCsvUploadsAfter30Days
+            Prefix: uploads/
+            Status: Enabled
+            ExpirationInDays: 30
+          - Id: ExpireBatchZipExportsAfter7Days
+            Prefix: exports/
+            Status: Enabled
+            ExpirationInDays: 7
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: "s3:ObjectCreated:*"
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: uploads/
+                  - Name: suffix
+                    Value: .csv
+            Function: !GetAtt BillForgeIngestFunction.Arn
+
+  # ---------------------------------------------------------------------------
+  # 8. Amazon API Gateway (HTTP API v2)
+  # ---------------------------------------------------------------------------
+  BillForgeHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${ProjectName}-http-api"
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  BillForgeHttpIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt BillForgeApiFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  BillForgeHttpRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "$default"
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeHttpStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      StageName: "$default"
+      AutoDeploy: true
+
+  ApiLambdaGatewayPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref BillForgeApiFunction
+      Action: "lambda:InvokeFunction"
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BillForgeHttpApi}/*"
+
+  # ---------------------------------------------------------------------------
+  # 9. Amazon CloudWatch Observability Dashboard
+  # ---------------------------------------------------------------------------
+  BillForgeDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${ProjectName}-observability"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "SQS Queue Depth & Dead-Letter Queue",
+                "region": "${AWS::Region}",
+                "stat": "Maximum",
+                "period": 60,
+                "metrics": [
+                  [ "AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${BillForgeInvoiceQueue.QueueName}", { "label": "Pending Invoices" } ],
+                  [ "AWS/SQS", "ApproximateNumberOfMessagesNotVisible", "QueueName", "${BillForgeInvoiceQueue.QueueName}", { "label": "In-Flight Workers" } ],
+                  [ "AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${BillForgeInvoiceDLQ.QueueName}", { "label": "DLQ Failed Jobs", "color": "#d62728" } ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "Lambda Invocations & Errors",
+                "region": "${AWS::Region}",
+                "stat": "Sum",
+                "period": 60,
+                "metrics": [
+                  [ "AWS/Lambda", "Invocations", "FunctionName", "${BillForgeWorkerFunction}", { "label": "PDF Worker Invocations" } ],
+                  [ "AWS/Lambda", "Errors", "FunctionName", "${BillForgeWorkerFunction}", { "label": "PDF Worker Errors", "color": "#d62728" } ],
+                  [ "AWS/Lambda", "Invocations", "FunctionName", "${BillForgeIngestFunction}", { "label": "Batch Ingest Invocations" } ],
+                  [ "AWS/Lambda", "Invocations", "FunctionName", "${BillForgeApiFunction}", { "label": "API Invocations" } ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "Worker Execution & PDF Render Latency (ms)",
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 60,
+                "metrics": [
+                  [ "AWS/Lambda", "Duration", "FunctionName", "${BillForgeWorkerFunction}", { "label": "Lambda Duration (avg ms)" } ],
+                  [ "BillForge", "InvoiceRenderDurationMs", "Service", "PdfWorker", { "label": "PDF+QR Render Latency (ms)" } ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "BillForge Throughput (Custom EMF Metrics)",
+                "region": "${AWS::Region}",
+                "stat": "Sum",
+                "period": 60,
+                "metrics": [
+                  [ "BillForge", "InvoicesGenerated", "Service", "PdfWorker", { "label": "Invoices Generated", "color": "#2ca02c" } ],
+                  [ "BillForge", "InvoicesFailed", "Service", "PdfWorker", { "label": "Invoices Failed", "color": "#d62728" } ],
+                  [ "BillForge", "BatchRowCount", "Service", "BatchIngest", { "label": "CSV Rows Ingested" } ]
+                ]
+              }
+            }
+          ]
+        }
+
+Outputs:
+  ApiEndpoint:
+    Description: Base URL of the API Gateway HTTP API
+    Value: !GetAtt BillForgeHttpApi.ApiEndpoint
+  FrontendWebsiteUrl:
+    Description: Public S3 Static Website URL for the BillForge Portal
+    Value: !GetAtt BillForgeFrontendBucket.WebsiteURL
+  StorageBucketName:
+    Description: Private S3 Bucket for CSV uploads, generated PDFs, and exports
+    Value: !Ref BillForgeStorageBucket
+  FrontendBucketName:
+    Description: S3 Bucket hosting the built React frontend
+    Value: !Ref BillForgeFrontendBucket
+  QueueUrl:
+    Description: Primary SQS Invoice Queue URL
+    Value: !Ref BillForgeInvoiceQueue
+  DLQUrl:
+    Description: SQS Dead-Letter Queue URL
+    Value: !Ref BillForgeInvoiceDLQ
+  AlertsTopicArn:
+    Description: SNS Topic ARN for CloudWatch DLQ failure alerts
+    Value: !Ref BillForgeAlertsTopic
+  SigningSecretParamName:
+    Description: AWS SSM Parameter Store path holding the HMAC signing secret
+    Value: !Ref BillForgeSigningSecretParam
+  DashboardUrl:
+    Description: Direct link to the CloudWatch Observability Dashboard
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${ProjectName}-observability"
