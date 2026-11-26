@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import urllib.parse
 from decimal import Decimal
@@ -114,11 +115,22 @@ class AwsStorageBackend(StorageBackend):
 
     def __init__(self, settings: Settings) -> None:
         import boto3
+        from botocore.config import Config
 
+        region = (
+            os.environ.get("AWS_REGION")
+            or os.environ.get("AWS_DEFAULT_REGION")
+            or "us-east-1"
+        )
         self.settings = settings
-        self.s3 = boto3.client("s3")
-        self.sqs = boto3.client("sqs")
-        self.ddb_resource = boto3.resource("dynamodb")
+        self.s3 = boto3.client(
+            "s3",
+            region_name=region,
+            endpoint_url=f"https://s3.{region}.amazonaws.com",
+            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+        )
+        self.sqs = boto3.client("sqs", region_name=region)
+        self.ddb_resource = boto3.resource("dynamodb", region_name=region)
         self.table = self.ddb_resource.Table(settings.ddb_table)
 
     def generate_presigned_put_url(
