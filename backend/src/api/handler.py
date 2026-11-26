@@ -126,6 +126,8 @@ def _public_invoice_view(inv: dict[str, Any]) -> dict[str, Any]:
         "status": inv["status"],
         "pdf_sha256": inv.get("pdf_sha256", ""),
         "generated_at": inv.get("generated_at", ""),
+        "revoked_at": inv.get("revoked_at", ""),
+        "revoke_reason": inv.get("revoke_reason", ""),
         "verification_sig_prefix": sig[:16],
     }
 
@@ -414,16 +416,20 @@ def handle_request(
         inv = store.get_invoice(invoice_id)
         if not inv:
             return _json_response(404, {"error": f"Invoice '{invoice_id}' not found"})
-        if inv.get("status") != "COMPLETED" or not inv.get("s3_key"):
+        if inv.get("status") not in ("COMPLETED", "REVOKED") or not inv.get("s3_key"):
             return _json_response(
                 409,
                 {
                     "error": f"Invoice '{invoice_id}' PDF is not ready (status: {inv.get('status')})"
                 },
             )
+        inline = str(query.get("inline") or "").lower() in ("1", "true")
         filename = f"{inv['invoice_number']}_{invoice_id}.pdf".replace(" ", "_")
         download_url = store.generate_presigned_get_url(
-            inv["s3_key"], filename, content_type="application/pdf"
+            inv["s3_key"],
+            filename,
+            content_type="application/pdf",
+            inline=inline,
         )
         return _json_response(
             200,
@@ -432,6 +438,51 @@ def handle_request(
                 "filename": filename,
                 "download_url": download_url,
                 "expires_in": cfg.presigned_expiry_seconds,
+            },
+        )
+
+    revoke_match = re.fullmatch(r"/api/invoices/([A-Za-z0-9_-]+)/revoke", path)
+    if method == "POST" and revoke_match:
+        invoice_id = revoke_match.group(1)
+        inv = store.get_invoice(invoice_id)
+        if not inv:
+            return _json_response(404, {"error": f"Invoice '{invoice_id}' not found"})
+
+        if inv.get("status") == "REVOKED":
+            return _json_response(
+                200,
+                {
+                    "invoice_id": invoice_id,
+                    "status": "REVOKED",
+                    "revoked_at": inv.get("revoked_at", ""),
+                    "revoke_reason": inv.get("revoke_reason", ""),
+                },
+            )
+
+        if inv.get("status") != "COMPLETED":
+            return _json_response(
+                409,
+                {
+                    "error": f"Only COMPLETED invoices can be revoked (current status: {inv.get('status')})"
+                },
+            )
+
+        try:
+            body = _parse_json_body(event)
+        except json.JSONDecodeError:
+            return _json_response(400, {"error": "Invalid JSON body"})
+
+        reason = str(body.get("reason") or "Revoked by organizer").strip() or "Revoked by organizer"
+        revoked_at = utc_now_iso()
+        updated = store.revoke_invoice(invoice_id, reason, revoked_at) or {}
+        log_json("INFO", "invoice_revoked", invoice_id=invoice_id, reason=reason)
+        return _json_response(
+            200,
+            {
+                "invoice_id": invoice_id,
+                "status": "REVOKED",
+                "revoked_at": updated.get("revoked_at", revoked_at),
+                "revoke_reason": updated.get("revoke_reason", reason),
             },
         )
 
@@ -464,6 +515,17 @@ def handle_request(
 
         signing_secret = resolve_signing_secret(cfg)
         if verify_signature(inv, provided_sig, signing_secret):
+            if inv.get("status") == "REVOKED":
+                return _json_response(
+                    200,
+                    {
+                        "status": "REVOKED",
+                        "verified": False,
+                        "invoice_id": invoice_id,
+                        "message": "This invoice was revoked by the issuer and is no longer valid.",
+                        "invoice": _public_invoice_view(inv),
+                    },
+                )
             return _json_response(
                 200,
                 {

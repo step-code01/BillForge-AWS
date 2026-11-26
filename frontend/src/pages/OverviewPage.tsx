@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Archive, ArrowRight, ExternalLink, Plus, ShieldCheck } from "lucide-react";
 import { BatchRecord, getBatchZipUrl, listBatches } from "../api/client";
+import { SidebarReopenButton } from "../context/SidebarContext";
 
 function formatInr(val: string | number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -77,6 +78,7 @@ export default function OverviewPage() {
     <div>
       <header className="topbar">
         <div className="breadcrumb">
+          <SidebarReopenButton />
           <span>BillForge</span>
           <span className="breadcrumb-sep">/</span>
           <span className="breadcrumb-current">Overview</span>

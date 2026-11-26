@@ -40,12 +40,14 @@ export interface InvoiceRecord {
   tax_amount: string;
   total_amount: string;
   currency: string;
-  status: "QUEUED" | "COMPLETED" | "FAILED";
+  status: "QUEUED" | "COMPLETED" | "FAILED" | "REVOKED";
   email_status?: "NOT_SENT" | "SENT" | "SIMULATED" | "FAILED";
   s3_key?: string;
   pdf_sha256?: string;
   render_ms?: number;
   generated_at?: string;
+  revoked_at?: string;
+  revoke_reason?: string;
   error_message?: string;
   verification_sig?: string;
   verification_sig_prefix?: string;
@@ -74,7 +76,7 @@ export interface UploadUrlResponse {
 }
 
 export interface VerifyResponse {
-  status: "VERIFIED" | "TAMPERED" | "NOT_FOUND";
+  status: "VERIFIED" | "TAMPERED" | "NOT_FOUND" | "REVOKED";
   verified: boolean;
   invoice_id: string;
   message: string;
@@ -154,8 +156,10 @@ export async function getBatchDetail(batchId: string): Promise<{
 
 export async function getInvoiceDownloadUrl(
   invoiceId: string,
+  options?: { inline?: boolean },
 ): Promise<{ download_url: string; filename: string; expires_in: number }> {
-  return apiJson(`/api/invoices/${encodeURIComponent(invoiceId)}/download`);
+  const qs = options?.inline ? "?inline=1" : "";
+  return apiJson(`/api/invoices/${encodeURIComponent(invoiceId)}/download${qs}`);
 }
 
 export async function getBatchZipUrl(
@@ -177,6 +181,16 @@ export async function dispatchBatchEmails(
   return apiJson(`/api/batches/${encodeURIComponent(batchId)}/dispatch-emails`, {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function revokeInvoice(
+  invoiceId: string,
+  reason: string,
+): Promise<{ invoice_id: string; status: string; revoked_at: string; revoke_reason: string }> {
+  return apiJson(`/api/invoices/${encodeURIComponent(invoiceId)}/revoke`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
   });
 }
 

@@ -1,16 +1,21 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
   Archive,
+  Ban,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
+  Eye,
   FileSpreadsheet,
   Mail,
+  MoreHorizontal,
   Plus,
   Send,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import {
   BatchRecord,
@@ -21,7 +26,9 @@ import {
   getBatchDetail,
   getBatchZipUrl,
   getInvoiceDownloadUrl,
+  revokeInvoice,
 } from "../api/client";
+import { SidebarReopenButton } from "../context/SidebarContext";
 
 function formatInr(val: string | number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -37,7 +44,11 @@ function StatusPill({ status }: { status: string }) {
   if (status === "COMPLETED" || status === "SENT") {
     cls = "is-success";
     dot = "dot-success";
-  } else if (status === "FAILED" || status === "COMPLETED_WITH_ERRORS") {
+  } else if (
+    status === "FAILED" ||
+    status === "COMPLETED_WITH_ERRORS" ||
+    status === "REVOKED"
+  ) {
     cls = "is-danger";
     dot = "dot-danger";
   } else if (status === "SIMULATED" || status === "PROCESSING" || status === "QUEUED") {
@@ -55,6 +66,7 @@ function StatusPill({ status }: { status: string }) {
 
 export default function DashboardPage() {
   const { batchId = "" } = useParams<{ batchId: string }>();
+  const navigate = useNavigate();
   const [batch, setBatch] = useState<BatchRecord | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailLogRecord[]>([]);
@@ -70,6 +82,21 @@ export default function DashboardPage() {
   const [sendToBuyers, setSendToBuyers] = useState(true);
   const [dispatching, setDispatching] = useState(false);
 
+  const [revokeTarget, setRevokeTarget] = useState<InvoiceRecord | null>(null);
+  const [revokeReason, setRevokeReason] = useState("Duplicate or cancelled invoice");
+  const [revoking, setRevoking] = useState(false);
+
+  const [inspectedInvoice, setInspectedInvoice] = useState<InvoiceRecord | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string>("");
+  const [copiedInspectUrl, setCopiedInspectUrl] = useState(false);
+
+  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
+  const revokeDialogRef = useRef<HTMLDialogElement>(null);
+  const inspectorDialogRef = useRef<HTMLDialogElement>(null);
+
   useEffect(() => {
     setBatch(null);
     setInvoices([]);
@@ -81,6 +108,12 @@ export default function DashboardPage() {
     setDispatchListInput("");
     setNotice("");
     setErrorMsg("");
+    setInspectedInvoice(null);
+    setPreviewUrl("");
+    setPreviewLoading(false);
+    setPreviewError("");
+    setCopiedInspectUrl(false);
+    inspectorDialogRef.current?.close();
   }, [batchId]);
 
   const refreshBatch = useCallback(async (id: string) => {
@@ -91,6 +124,11 @@ export default function DashboardPage() {
         setBatch(data.batch);
         setInvoices(data.invoices || []);
         setEmailLogs(data.email_logs || []);
+        setInspectedInvoice((prev) =>
+          prev
+            ? (data.invoices || []).find((item) => item.invoice_id === prev.invoice_id) || prev
+            : null,
+        );
         if (data.batch.mailing_list && data.batch.mailing_list.length > 0) {
           setDispatchListInput((prev) => prev || data.batch.mailing_list!.join(", "));
         }
@@ -119,6 +157,41 @@ export default function DashboardPage() {
     return () => window.clearInterval(timer);
   }, [batchId, batch, refreshBatch]);
 
+  // Fallback positioning for browsers lacking CSS Anchor Positioning
+  useEffect(() => {
+    const menuEl = actionsMenuRef.current;
+    if (!menuEl) return;
+    const onToggle = (evt: Event) => {
+      const toggleEvt = evt as ToggleEvent;
+      if (
+        toggleEvt.newState === "open" &&
+        typeof CSS !== "undefined" &&
+        !CSS.supports("position-area", "block-end") &&
+        actionsTriggerRef.current
+      ) {
+        const triggerRect = actionsTriggerRef.current.getBoundingClientRect();
+        const menuRect = menuEl.getBoundingClientRect();
+        const top =
+          triggerRect.bottom + 6 + menuRect.height > window.innerHeight
+            ? Math.max(8, triggerRect.top - menuRect.height - 6)
+            : triggerRect.bottom + 6;
+        const left = Math.max(
+          8,
+          Math.min(window.innerWidth - menuRect.width - 8, triggerRect.right - menuRect.width),
+        );
+        menuEl.style.top = `${top}px`;
+        menuEl.style.left = `${left}px`;
+      }
+    };
+    menuEl.addEventListener("toggle", onToggle);
+    return () => menuEl.removeEventListener("toggle", onToggle);
+  }, [batch?.completed_count]);
+
+  function closeActionsMenu() {
+    const menu = actionsMenuRef.current as (HTMLDivElement & { hidePopover?: () => void }) | null;
+    menu?.hidePopover?.();
+  }
+
   async function handleDownloadPdf(invoiceId: string) {
     setErrorMsg("");
     try {
@@ -146,6 +219,7 @@ export default function DashboardPage() {
 
   async function handleExportAuditCsv() {
     if (!batch) return;
+    closeActionsMenu();
     setErrorMsg("");
     setExporting(true);
     try {
@@ -156,6 +230,16 @@ export default function DashboardPage() {
       setErrorMsg(err instanceof Error ? err.message : "Failed to export audit CSV");
     } finally {
       setExporting(false);
+    }
+  }
+
+  async function handleCopyBatchLink() {
+    closeActionsMenu();
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setNotice(`Copied link for ${batchId} to clipboard.`);
+    } catch {
+      // Ignore clipboard failure
     }
   }
 
@@ -181,6 +265,77 @@ export default function DashboardPage() {
       setErrorMsg(err instanceof Error ? err.message : "Email dispatch failed");
     } finally {
       setDispatching(false);
+    }
+  }
+
+  function openRevokeModal(inv: InvoiceRecord) {
+    setRevokeTarget(inv);
+    setRevokeReason("Duplicate or cancelled invoice");
+    revokeDialogRef.current?.showModal();
+  }
+
+  function closeInvoiceInspector() {
+    inspectorDialogRef.current?.close();
+    setInspectedInvoice(null);
+    setPreviewUrl("");
+    setPreviewLoading(false);
+    setPreviewError("");
+    setCopiedInspectUrl(false);
+  }
+
+  async function openInvoiceInspector(inv: InvoiceRecord) {
+    setInspectedInvoice(inv);
+    setPreviewUrl("");
+    setPreviewError("");
+    setCopiedInspectUrl(false);
+    inspectorDialogRef.current?.showModal();
+
+    if ((inv.status === "COMPLETED" || inv.status === "REVOKED") && inv.s3_key) {
+      setPreviewLoading(true);
+      try {
+        const res = await getInvoiceDownloadUrl(inv.invoice_id, { inline: true });
+        setPreviewUrl(res.download_url);
+      } catch (err) {
+        setPreviewError(
+          err instanceof Error ? err.message : "Could not load inline PDF preview",
+        );
+      } finally {
+        setPreviewLoading(false);
+      }
+    }
+  }
+
+  async function handleCopyInspectVerifyUrl() {
+    if (!inspectedInvoice) return;
+    const verifyUrl = `${window.location.origin}/verify/${inspectedInvoice.invoice_id}?sig=${encodeURIComponent(
+      inspectedInvoice.verification_sig || "",
+    )}`;
+    try {
+      await navigator.clipboard.writeText(verifyUrl);
+      setCopiedInspectUrl(true);
+      window.setTimeout(() => setCopiedInspectUrl(false), 1800);
+    } catch {
+      setErrorMsg("Clipboard write denied; copy the URL from the Verify page instead.");
+    }
+  }
+
+  async function handleConfirmRevoke(e: FormEvent) {
+    e.preventDefault();
+    if (!revokeTarget) return;
+    setErrorMsg("");
+    setRevoking(true);
+    try {
+      await revokeInvoice(revokeTarget.invoice_id, revokeReason.trim() || "Revoked by organizer");
+      revokeDialogRef.current?.close();
+      setNotice(`Revoked invoice ${revokeTarget.invoice_number} (${revokeTarget.invoice_id}).`);
+      setRevokeTarget(null);
+      if (batch) {
+        await refreshBatch(batch.batch_id);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to revoke invoice");
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -217,6 +372,7 @@ export default function DashboardPage() {
     <div>
       <header className="topbar">
         <div className="breadcrumb">
+          <SidebarReopenButton />
           <span>BillForge</span>
           <span className="breadcrumb-sep">/</span>
           <Link to="/batches" style={{ color: "inherit", textDecoration: "none" }}>
@@ -272,23 +428,74 @@ export default function DashboardPage() {
                 <Archive size={14} aria-hidden="true" />
                 Export ZIP
               </button>
+
               <button
+                ref={actionsTriggerRef}
                 type="button"
-                className="btn"
-                disabled={exporting}
-                onClick={handleExportAuditCsv}
+                className="btn popover-trigger"
+                aria-controls="batch-actions-menu"
+                {...({
+                  popovertarget: "batch-actions-menu",
+                  popovertargetaction: "toggle",
+                } as Record<string, string>)}
               >
-                <FileSpreadsheet size={14} aria-hidden="true" />
-                Audit CSV
+                <MoreHorizontal size={14} aria-hidden="true" />
+                Actions
               </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setShowDispatchForm((prev) => !prev)}
+
+              <div
+                ref={actionsMenuRef}
+                id="batch-actions-menu"
+                className="popover-menu"
+                role="menu"
+                aria-label="Batch actions"
+                {...({ popover: "auto" } as Record<string, string>)}
               >
-                <Mail size={14} aria-hidden="true" />
-                Dispatch Mail
-              </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="popover-item"
+                  disabled={exporting}
+                  onClick={handleExportAuditCsv}
+                >
+                  <FileSpreadsheet size={14} aria-hidden="true" />
+                  <span>Export Audit CSV</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="popover-item"
+                  onClick={() => {
+                    closeActionsMenu();
+                    setShowDispatchForm((prev) => !prev);
+                  }}
+                >
+                  <Mail size={14} aria-hidden="true" />
+                  <span>{showDispatchForm ? "Hide Dispatch Mail" : "Dispatch Mail..."}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="popover-item"
+                  onClick={handleCopyBatchLink}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>Copy Batch Link</span>
+                </button>
+                <div className="popover-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="popover-item"
+                  onClick={() => {
+                    closeActionsMenu();
+                    navigate("/batches/new");
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>New Batch Job</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -437,7 +644,7 @@ export default function DashboardPage() {
 
                 {activeTab === "invoices" && (
                   <div className="filter-bar">
-                    {(["ALL", "COMPLETED", "QUEUED", "FAILED"] as const).map((st) => (
+                    {(["ALL", "COMPLETED", "QUEUED", "FAILED", "REVOKED"] as const).map((st) => (
                       <button
                         key={st}
                         type="button"
@@ -501,9 +708,22 @@ export default function DashboardPage() {
                       </thead>
                       <tbody>
                         {filteredInvoices.map((inv) => (
-                          <tr key={inv.invoice_id}>
+                          <tr
+                            key={inv.invoice_id}
+                            className="row-clickable"
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest("button, a")) return;
+                              void openInvoiceInspector(inv);
+                            }}
+                          >
                             <th scope="row">
-                              <div>{inv.invoice_number}</div>
+                              <button
+                                type="button"
+                                className="row-link-btn"
+                                onClick={() => void openInvoiceInspector(inv)}
+                              >
+                                {inv.invoice_number}
+                              </button>
                               <div className="mono sub-meta">{inv.invoice_id}</div>
                             </th>
                             <td data-label="Recipient">
@@ -517,13 +737,18 @@ export default function DashboardPage() {
                               <strong>{formatInr(inv.total_amount)}</strong>
                             </td>
                             <td data-label="Render" className="num-col tabular">
-                              {inv.render_ms ? `${inv.render_ms} ms` : "—"}
+                              {inv.render_ms ? `${inv.render_ms} ms` : "-"}
                             </td>
                             <td data-label="PDF Status">
                               <StatusPill status={inv.status} />
                               {inv.status === "FAILED" && inv.error_message && (
                                 <div className="sub-meta" style={{ marginTop: "0.2rem" }}>
                                   {inv.error_message}
+                                </div>
+                              )}
+                              {inv.status === "REVOKED" && inv.revoke_reason && (
+                                <div className="sub-meta" style={{ marginTop: "0.2rem" }}>
+                                  {inv.revoke_reason}
                                 </div>
                               )}
                             </td>
@@ -535,22 +760,23 @@ export default function DashboardPage() {
                                 <button
                                   type="button"
                                   className="btn btn-xs"
-                                  disabled={inv.status !== "COMPLETED"}
+                                  onClick={() => void openInvoiceInspector(inv)}
+                                >
+                                  <Eye size={12} aria-hidden="true" />
+                                  Inspect
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-xs"
+                                  disabled={
+                                    !inv.s3_key ||
+                                    (inv.status !== "COMPLETED" && inv.status !== "REVOKED")
+                                  }
                                   onClick={() => handleDownloadPdf(inv.invoice_id)}
                                 >
                                   <Download size={12} aria-hidden="true" />
                                   PDF
                                 </button>
-                                <Link
-                                  className="btn btn-xs"
-                                  to={`/verify/${inv.invoice_id}?sig=${encodeURIComponent(
-                                    inv.verification_sig || "",
-                                  )}`}
-                                >
-                                  <ShieldCheck size={12} aria-hidden="true" />
-                                  Verify
-                                  <ExternalLink size={11} aria-hidden="true" />
-                                </Link>
                               </div>
                             </td>
                           </tr>
@@ -561,8 +787,8 @@ export default function DashboardPage() {
                 )
               ) : emailLogs.length === 0 ? (
                 <div style={{ padding: "1.5rem" }} className="sub-meta">
-                  No emails dispatched for this batch yet. Click <strong>Dispatch Mail</strong>{" "}
-                  above to send PDFs or a mailing-list digest.
+                  No emails dispatched for this batch yet. Open <strong>Actions</strong> &rarr;{" "}
+                  <strong>Dispatch Mail...</strong> to send PDFs or a mailing-list digest.
                 </div>
               ) : (
                 <div
@@ -612,6 +838,216 @@ export default function DashboardPage() {
           </>
         )}
       </div>
+
+      <dialog
+        ref={revokeDialogRef}
+        aria-labelledby="revoke-dialog-title"
+        className="modal-dialog"
+        onClick={(e) => {
+          if (e.target === revokeDialogRef.current) {
+            revokeDialogRef.current.close();
+          }
+        }}
+      >
+        <div className="modal-header">
+          <h2 id="revoke-dialog-title" className="modal-title">
+            Revoke Invoice {revokeTarget?.invoice_number}
+          </h2>
+          <button
+            type="button"
+            className="btn btn-xs"
+            aria-label="Close dialog"
+            onClick={() => revokeDialogRef.current?.close()}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleConfirmRevoke} className="modal-body form-stack">
+          <p className="sub-meta" style={{ margin: 0 }}>
+            Revoking <span className="mono">{revokeTarget?.invoice_id}</span> marks it invalid in
+            DynamoDB. Anyone scanning its QR code will see a REVOKED notice.
+          </p>
+          <div className="field">
+            <label htmlFor="revoke-reason-input">Revocation Reason</label>
+            <input
+              id="revoke-reason-input"
+              name="reason"
+              type="text"
+              required
+              maxLength={300}
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+            />
+          </div>
+          <div className="form-footer">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => revokeDialogRef.current?.close()}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={revoking}>
+              <Ban size={13} aria-hidden="true" />
+              {revoking ? "Revoking..." : "Confirm Revoke"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog
+        ref={inspectorDialogRef}
+        aria-labelledby="inspector-dialog-title"
+        className="modal-dialog modal-dialog-wide"
+        onCancel={(e) => {
+          e.preventDefault();
+          closeInvoiceInspector();
+        }}
+        onClick={(e) => {
+          if (e.target === inspectorDialogRef.current) {
+            closeInvoiceInspector();
+          }
+        }}
+      >
+        <div className="modal-header">
+          <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+            <h2 id="inspector-dialog-title" className="modal-title">
+              {inspectedInvoice?.invoice_number || "Invoice Inspector"}
+            </h2>
+            {inspectedInvoice && (
+              <>
+                <span className="mono sub-meta">{inspectedInvoice.invoice_id}</span>
+                <StatusPill status={inspectedInvoice.status} />
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-xs"
+            aria-label="Close invoice inspector"
+            onClick={closeInvoiceInspector}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+
+        {inspectedInvoice && (
+          <div className="modal-body inspector-body">
+            <div className="inspector-actions" role="toolbar" aria-label="Invoice actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-xs"
+                disabled={
+                  !inspectedInvoice.s3_key ||
+                  (inspectedInvoice.status !== "COMPLETED" &&
+                    inspectedInvoice.status !== "REVOKED")
+                }
+                onClick={() => handleDownloadPdf(inspectedInvoice.invoice_id)}
+              >
+                <Download size={12} aria-hidden="true" />
+                Download PDF
+              </button>
+
+              <Link
+                className="btn btn-xs"
+                to={`/verify/${inspectedInvoice.invoice_id}?sig=${encodeURIComponent(
+                  inspectedInvoice.verification_sig || "",
+                )}`}
+                onClick={closeInvoiceInspector}
+              >
+                <ShieldCheck size={12} aria-hidden="true" />
+                Open Verify Page
+                <ExternalLink size={11} aria-hidden="true" />
+              </Link>
+
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={handleCopyInspectVerifyUrl}
+              >
+                {copiedInspectUrl ? (
+                  <>
+                    <CheckCircle2 size={12} aria-hidden="true" />
+                    Copied URL
+                  </>
+                ) : (
+                  <>
+                    <Copy size={12} aria-hidden="true" />
+                    Copy Verify URL
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={inspectedInvoice.status !== "COMPLETED"}
+                onClick={() => openRevokeModal(inspectedInvoice)}
+              >
+                <Ban size={12} aria-hidden="true" />
+                Revoke Invoice
+              </button>
+            </div>
+
+            <div className="inspector-meta-strip">
+              <div>
+                <div className="meta-label">Recipient</div>
+                <div className="meta-value">{inspectedInvoice.buyer_name}</div>
+                <div className="sub-meta">{inspectedInvoice.buyer_email}</div>
+              </div>
+              <div>
+                <div className="meta-label">Tax Regime</div>
+                <div className="meta-value tabular">
+                  {inspectedInvoice.tax_type === "INTRA" ? "CGST+SGST" : "IGST"} (
+                  {inspectedInvoice.gst_rate}%)
+                </div>
+              </div>
+              <div>
+                <div className="meta-label">Grand Total</div>
+                <div className="meta-value tabular">
+                  <strong>{formatInr(inspectedInvoice.total_amount)}</strong>
+                </div>
+              </div>
+              <div>
+                <div className="meta-label">SHA-256 Digest</div>
+                <div className="meta-value mono tabular">
+                  {inspectedInvoice.pdf_sha256
+                    ? `${inspectedInvoice.pdf_sha256.slice(0, 16)}...`
+                    : "-"}
+                </div>
+              </div>
+            </div>
+
+            {inspectedInvoice.status === "REVOKED" && (
+              <div className="inspector-alert">
+                <AlertTriangle size={14} aria-hidden="true" />
+                <span>
+                  Revoked{inspectedInvoice.revoke_reason ? `: ${inspectedInvoice.revoke_reason}` : "."}
+                </span>
+              </div>
+            )}
+
+            <div className="pdf-preview-shell">
+              {previewLoading ? (
+                <div className="pdf-preview-empty">Loading inline PDF preview...</div>
+              ) : previewError ? (
+                <div className="pdf-preview-empty">{previewError}</div>
+              ) : previewUrl ? (
+                <iframe
+                  title={`PDF preview for ${inspectedInvoice.invoice_number}`}
+                  src={previewUrl}
+                  className="pdf-preview-frame"
+                />
+              ) : (
+                <div className="pdf-preview-empty">
+                  PDF preview is unavailable while invoice status is {inspectedInvoice.status}.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

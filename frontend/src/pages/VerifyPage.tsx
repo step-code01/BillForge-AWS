@@ -12,6 +12,7 @@ import {
   Upload,
 } from "lucide-react";
 import { VerifyResponse, verifyInvoice } from "../api/client";
+import { SidebarReopenButton } from "../context/SidebarContext";
 import { sha256File } from "../utils/crypto";
 
 function formatInr(val: string | number): string {
@@ -91,7 +92,8 @@ export default function VerifyPage() {
     <div>
       <header className="topbar">
         <div className="breadcrumb">
-          <span>Operations</span>
+          <SidebarReopenButton />
+          <span>BillForge</span>
           <span className="breadcrumb-sep">/</span>
           <span className="breadcrumb-current">QR Verify</span>
           {routeInvoiceId && (
@@ -301,6 +303,24 @@ export default function VerifyPage() {
                     <div>
                       <strong>Tamper Warning &middot; HMAC Signature Mismatch</strong>
                       <div style={{ fontSize: "12px" }}>{result.message}</div>
+                    </div>
+                  </div>
+                )}
+
+                {result.status === "REVOKED" && (
+                  <div className="alert-bar is-error" role="alert">
+                    <AlertOctagon size={17} aria-hidden="true" />
+                    <div>
+                      <strong>Invoice Revoked by Issuer</strong>
+                      <div style={{ fontSize: "12px" }}>
+                        {result.message}
+                        {result.invoice?.revoke_reason
+                          ? ` Reason: ${result.invoice.revoke_reason}`
+                          : ""}
+                        {result.invoice?.revoked_at
+                          ? ` (${result.invoice.revoked_at})`
+                          : ""}
+                      </div>
                     </div>
                   </div>
                 )}

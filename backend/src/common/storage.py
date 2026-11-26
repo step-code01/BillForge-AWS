@@ -41,7 +41,11 @@ class StorageBackend:
         raise NotImplementedError
 
     def generate_presigned_get_url(
-        self, key: str, filename: str, content_type: str = "application/pdf"
+        self,
+        key: str,
+        filename: str,
+        content_type: str = "application/pdf",
+        inline: bool = False,
     ) -> str:
         raise NotImplementedError
 
@@ -99,6 +103,11 @@ class StorageBackend:
     def list_batch_email_logs(self, batch_id: str) -> list[dict[str, Any]]:
         raise NotImplementedError
 
+    def revoke_invoice(
+        self, invoice_id: str, reason: str, revoked_at: str
+    ) -> Optional[dict[str, Any]]:
+        raise NotImplementedError
+
 
 class AwsStorageBackend(StorageBackend):
     """Production AWS adapter using boto3 for S3, SQS, and DynamoDB."""
@@ -126,15 +135,20 @@ class AwsStorageBackend(StorageBackend):
         )
 
     def generate_presigned_get_url(
-        self, key: str, filename: str, content_type: str = "application/pdf"
+        self,
+        key: str,
+        filename: str,
+        content_type: str = "application/pdf",
+        inline: bool = False,
     ) -> str:
         safe_name = filename.replace('"', "")
+        disposition = "inline" if inline else "attachment"
         return self.s3.generate_presigned_url(
             ClientMethod="get_object",
             Params={
                 "Bucket": self.settings.s3_bucket,
                 "Key": key,
-                "ResponseContentDisposition": f'attachment; filename="{safe_name}"',
+                "ResponseContentDisposition": f'{disposition}; filename="{safe_name}"',
                 "ResponseContentType": content_type,
             },
             ExpiresIn=self.settings.presigned_expiry_seconds,
@@ -337,6 +351,23 @@ class AwsStorageBackend(StorageBackend):
         )
         return [_normalize_numbers(_strip_ddb_keys(i)) for i in resp.get("Items", [])]
 
+    def revoke_invoice(
+        self, invoice_id: str, reason: str, revoked_at: str
+    ) -> Optional[dict[str, Any]]:
+        resp = self.table.update_item(
+            Key={"PK": f"INV#{invoice_id}", "SK": "METADATA"},
+            UpdateExpression="SET #st = :st, revoked_at = :ra, revoke_reason = :rr",
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":st": "REVOKED",
+                ":ra": revoked_at,
+                ":rr": reason[:300],
+            },
+            ReturnValues="ALL_NEW",
+        )
+        attrs = resp.get("Attributes")
+        return _normalize_numbers(_strip_ddb_keys(attrs)) if attrs else None
+
 
 class LocalStorageBackend(StorageBackend):
     """Thread-safe local filesystem/JSON simulator for S3, SQS, and DynamoDB."""
@@ -388,12 +419,21 @@ class LocalStorageBackend(StorageBackend):
         return f"{self.settings.local_api_base_url}/_local_s3/{encoded_key}?{qs}"
 
     def generate_presigned_get_url(
-        self, key: str, filename: str, content_type: str = "application/pdf"
+        self,
+        key: str,
+        filename: str,
+        content_type: str = "application/pdf",
+        inline: bool = False,
     ) -> str:
         encoded_key = urllib.parse.quote(key.lstrip("/"), safe="/")
-        qs = urllib.parse.urlencode(
-            {"op": "get", "filename": filename, "content_type": content_type}
-        )
+        params: dict[str, str] = {
+            "op": "get",
+            "filename": filename,
+            "content_type": content_type,
+        }
+        if inline:
+            params["inline"] = "1"
+        qs = urllib.parse.urlencode(params)
         return f"{self.settings.local_api_base_url}/_local_s3/{encoded_key}?{qs}"
 
     def get_object_bytes(self, key: str) -> bytes:
@@ -528,6 +568,20 @@ class LocalStorageBackend(StorageBackend):
         with self._lock:
             db = self._read_db()
             return [dict(item) for item in db["email_logs"].get(batch_id, [])]
+
+    def revoke_invoice(
+        self, invoice_id: str, reason: str, revoked_at: str
+    ) -> Optional[dict[str, Any]]:
+        with self._lock:
+            db = self._read_db()
+            inv = db["invoices"].get(invoice_id)
+            if not inv:
+                return None
+            inv["status"] = "REVOKED"
+            inv["revoked_at"] = revoked_at
+            inv["revoke_reason"] = reason[:300]
+            self._write_db(db)
+            return dict(inv)
 
 
 _LOCAL_ENQUEUE_HOOK: Optional[Callable[[list[dict[str, Any]]], None]] = None

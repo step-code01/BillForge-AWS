@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Archive, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { BatchRecord, getBatchZipUrl, listBatches } from "../api/client";
+import { SidebarReopenButton } from "../context/SidebarContext";
 
 function formatInr(val: string | number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -80,9 +81,10 @@ export default function BatchesPage() {
     <div>
       <header className="topbar">
         <div className="breadcrumb">
-          <span>Operations</span>
+          <SidebarReopenButton />
+          <span>BillForge</span>
           <span className="breadcrumb-sep">/</span>
-          <span className="breadcrumb-current">Ledger History</span>
+          <span className="breadcrumb-current">Batches</span>
         </div>
         <div className="btn-row">
           <search>

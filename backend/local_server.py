@@ -131,10 +131,17 @@ class LocalBillForgeHandler(BaseHTTPRequestHandler):
                 self.wfile.write(msg)
                 return
 
+            disposition = (
+                "inline"
+                if qs.get("inline", ["0"])[0].lower() in ("1", "true")
+                else "attachment"
+            )
             self.send_response(200)
             self._send_cors_headers()
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header(
+                "Content-Disposition", f'{disposition}; filename="{filename}"'
+            )
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)

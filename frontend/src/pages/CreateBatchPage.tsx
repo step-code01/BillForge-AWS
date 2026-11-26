@@ -8,6 +8,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { requestUploadUrl, uploadCsvToPresignedUrl } from "../api/client";
+import { SidebarReopenButton } from "../context/SidebarContext";
 import { PreflightResult, preflightParseCsv } from "../utils/csvPreflight";
 import { SAMPLE_15_CSV, generateSyntheticDemoCsv } from "../utils/sampleCsv";
 
@@ -85,6 +86,7 @@ export default function CreateBatchPage() {
     <div>
       <header className="topbar">
         <div className="breadcrumb">
+          <SidebarReopenButton />
           <span>BillForge</span>
           <span className="breadcrumb-sep">/</span>
           <Link to="/batches" style={{ color: "inherit", textDecoration: "none" }}>

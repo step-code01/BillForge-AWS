@@ -219,6 +219,18 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
     assert dl_resp["statusCode"] == 200
     dl_data = json.loads(dl_resp["body"])
     assert "Signature=" in dl_data["download_url"] or "X-Amz-Signature=" in dl_data["download_url"]
+    assert "attachment" in dl_data["download_url"]
+
+    dl_inline_resp = api_handler(
+        {
+            "rawPath": f"/api/invoices/{inv_id}/download",
+            "requestContext": {"http": {"method": "GET"}},
+            "queryStringParameters": {"inline": "1"},
+        }
+    )
+    assert dl_inline_resp["statusCode"] == 200
+    dl_inline_data = json.loads(dl_inline_resp["body"])
+    assert "inline" in dl_inline_data["download_url"]
 
     pdf_obj = s3.get_object(Bucket=bucket_name, Key=first_inv["s3_key"])
     assert pdf_obj["Body"].read().startswith(b"%PDF-")
@@ -256,4 +268,31 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
     )
     assert verify_missing["statusCode"] == 404
     assert json.loads(verify_missing["body"])["status"] == "NOT_FOUND"
+
+    # 11. Revoke invoice and verify public QR endpoint reflects REVOKED
+    revoke_resp = api_handler(
+        {
+            "rawPath": f"/api/invoices/{inv_id}/revoke",
+            "requestContext": {"http": {"method": "POST"}},
+            "body": json.dumps({"reason": "Cancelled order"}),
+            "isBase64Encoded": False,
+        }
+    )
+    assert revoke_resp["statusCode"] == 200
+    revoke_data = json.loads(revoke_resp["body"])
+    assert revoke_data["status"] == "REVOKED"
+    assert revoke_data["revoke_reason"] == "Cancelled order"
+
+    verify_revoked = api_handler(
+        {
+            "rawPath": f"/api/verify/{inv_id}",
+            "requestContext": {"http": {"method": "GET"}},
+            "queryStringParameters": {"sig": first_inv["verification_sig"]},
+        }
+    )
+    assert verify_revoked["statusCode"] == 200
+    rev_body = json.loads(verify_revoked["body"])
+    assert rev_body["status"] == "REVOKED"
+    assert rev_body["verified"] is False
+    assert rev_body["invoice"]["revoke_reason"] == "Cancelled order"
     clear_ssm_cache()
