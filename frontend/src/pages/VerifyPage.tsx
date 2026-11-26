@@ -2,7 +2,9 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   AlertOctagon,
+  Check,
   CheckCircle2,
+  Copy,
   FileCheck,
   Search,
   ShieldAlert,
@@ -31,6 +33,7 @@ export default function VerifyPage() {
   const [result, setResult] = useState<VerifyResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const [pdfHash, setPdfHash] = useState<string>("");
   const [checkedFileName, setCheckedFileName] = useState<string>("");
@@ -41,6 +44,7 @@ export default function VerifyPage() {
     setLookupSig(sigFromUrl);
     setPdfHash("");
     setCheckedFileName("");
+    setCopiedUrl(false);
 
     if (!routeInvoiceId) {
       setResult(null);
@@ -70,6 +74,16 @@ export default function VerifyPage() {
     setPdfHash(digest);
   }
 
+  async function handleCopyVerifyUrl() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  }
+
   const expectedPdfHash = result?.invoice?.pdf_sha256 || "";
   const pdfMatch = Boolean(pdfHash && expectedPdfHash && pdfHash === expectedPdfHash);
 
@@ -87,6 +101,12 @@ export default function VerifyPage() {
             </>
           )}
         </div>
+        {routeInvoiceId && (
+          <button type="button" className="btn" onClick={handleCopyVerifyUrl}>
+            {copiedUrl ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+            {copiedUrl ? "Copied URL" : "Copy Verify URL"}
+          </button>
+        )}
       </header>
 
       <div className="workspace-body">
@@ -103,8 +123,15 @@ export default function VerifyPage() {
         <div className="verify-layout">
           <div className="form-stack">
             <section className="surface-card surface-padded" aria-labelledby="lookup-heading">
-              <h2 id="lookup-heading" style={{ margin: "0 0 0.8rem", fontSize: "14px", fontWeight: 600 }}>
-                <Search size={14} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+              <h2
+                id="lookup-heading"
+                style={{ margin: "0 0 0.8rem", fontSize: "14px", fontWeight: 600 }}
+              >
+                <Search
+                  size={14}
+                  aria-hidden="true"
+                  style={{ verticalAlign: "-2px", marginRight: "6px" }}
+                />
                 Ledger Lookup
               </h2>
               <form onSubmit={handleManualSubmit} className="form-stack">
@@ -146,8 +173,15 @@ export default function VerifyPage() {
 
             {result?.invoice?.pdf_sha256 && (
               <section className="surface-card surface-padded" aria-labelledby="tamper-heading">
-                <h2 id="tamper-heading" style={{ margin: "0 0 0.45rem", fontSize: "14px", fontWeight: 600 }}>
-                  <FileCheck size={14} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+                <h2
+                  id="tamper-heading"
+                  style={{ margin: "0 0 0.45rem", fontSize: "14px", fontWeight: 600 }}
+                >
+                  <FileCheck
+                    size={14}
+                    aria-hidden="true"
+                    style={{ verticalAlign: "-2px", marginRight: "6px" }}
+                  />
                   PDF Binary Integrity Check
                 </h2>
                 <p className="sub-meta" style={{ margin: "0 0 0.85rem" }}>
@@ -164,14 +198,28 @@ export default function VerifyPage() {
                     e.target.value = "";
                   }}
                 />
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => pdfInputRef.current?.click()}
-                >
-                  <Upload size={13} aria-hidden="true" />
-                  Select PDF File
-                </button>
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => pdfInputRef.current?.click()}
+                  >
+                    <Upload size={13} aria-hidden="true" />
+                    Select PDF File
+                  </button>
+                  {pdfHash && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setPdfHash("");
+                        setCheckedFileName("");
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
 
                 {pdfHash && (
                   <div
@@ -180,9 +228,17 @@ export default function VerifyPage() {
                     style={{ marginTop: "0.85rem", marginBottom: 0, alignItems: "flex-start" }}
                   >
                     {pdfMatch ? (
-                      <CheckCircle2 size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: "2px" }} />
+                      <CheckCircle2
+                        size={16}
+                        aria-hidden="true"
+                        style={{ flexShrink: 0, marginTop: "2px" }}
+                      />
                     ) : (
-                      <AlertOctagon size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: "2px" }} />
+                      <AlertOctagon
+                        size={16}
+                        aria-hidden="true"
+                        style={{ flexShrink: 0, marginTop: "2px" }}
+                      />
                     )}
                     <div style={{ minInlineSize: 0 }}>
                       <strong>
@@ -265,9 +321,7 @@ export default function VerifyPage() {
                       <div className="kv-label">Invoice Number</div>
                       <div className="kv-value">
                         {result.invoice.invoice_number}{" "}
-                        <span className="mono" style={{ color: "#71717a" }}>
-                          ({result.invoice.invoice_id})
-                        </span>
+                        <span className="mono sub-meta">({result.invoice.invoice_id})</span>
                       </div>
                     </div>
                     <div className="kv-cell">
@@ -280,18 +334,14 @@ export default function VerifyPage() {
                       <div className="kv-label">Seller</div>
                       <div className="kv-value">
                         <div>{result.invoice.seller_name}</div>
-                        <div className="mono" style={{ color: "#71717a" }}>
-                          {result.invoice.seller_gstin}
-                        </div>
+                        <div className="mono sub-meta">{result.invoice.seller_gstin}</div>
                       </div>
                     </div>
                     <div className="kv-cell">
                       <div className="kv-label">Recipient</div>
                       <div className="kv-value">
                         <div>{result.invoice.buyer_name}</div>
-                        <div className="mono" style={{ color: "#71717a" }}>
-                          {result.invoice.buyer_gstin}
-                        </div>
+                        <div className="mono sub-meta">{result.invoice.buyer_gstin}</div>
                       </div>
                     </div>
                     <div className="kv-cell">

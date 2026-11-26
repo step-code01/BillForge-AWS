@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
-import { BatchRecord, listBatches } from "../api/client";
+import { AlertTriangle, Archive, ExternalLink, RefreshCw } from "lucide-react";
+import { BatchRecord, getBatchZipUrl, listBatches } from "../api/client";
 
 function formatInr(val: string | number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -34,6 +34,7 @@ function BatchStatusPill({ status }: { status: string }) {
 
 export default function BatchesPage() {
   const [batches, setBatches] = useState<BatchRecord[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -54,6 +55,27 @@ export default function BatchesPage() {
     load();
   }, []);
 
+  async function handleQuickZip(batchId: string) {
+    setError("");
+    try {
+      const res = await getBatchZipUrl(batchId);
+      window.open(res.download_url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export ZIP archive");
+    }
+  }
+
+  const filteredBatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return batches;
+    return batches.filter(
+      (b) =>
+        b.batch_id.toLowerCase().includes(q) ||
+        b.filename.toLowerCase().includes(q) ||
+        b.status.toLowerCase().includes(q),
+    );
+  }, [batches, searchQuery]);
+
   return (
     <div>
       <header className="topbar">
@@ -62,10 +84,25 @@ export default function BatchesPage() {
           <span className="breadcrumb-sep">/</span>
           <span className="breadcrumb-current">Ledger History</span>
         </div>
-        <button type="button" className="btn" onClick={load} disabled={loading}>
-          <RefreshCw size={13} aria-hidden="true" />
-          Refresh
-        </button>
+        <div className="btn-row">
+          <search>
+            <label htmlFor="batch-history-search" className="visually-hidden">
+              Filter batches
+            </label>
+            <input
+              id="batch-history-search"
+              type="search"
+              className="search-input"
+              placeholder="Filter batch ID or filename..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </search>
+          <button type="button" className="btn" onClick={load} disabled={loading}>
+            <RefreshCw size={13} aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
       </header>
 
       <div className="workspace-body">
@@ -88,10 +125,19 @@ export default function BatchesPage() {
 
         <section className="surface-card" aria-label="Historical batches">
           {loading && batches.length === 0 ? (
-            <div style={{ padding: "1.5rem", color: "#71717a" }}>Querying DynamoDB ledger...</div>
-          ) : batches.length === 0 ? (
-            <div style={{ padding: "1.5rem", color: "#71717a" }}>
-              No batches recorded yet. Ingest a CSV on the <Link to="/">Batches</Link> workspace.
+            <div style={{ padding: "1.5rem" }} className="sub-meta">
+              Querying DynamoDB ledger...
+            </div>
+          ) : filteredBatches.length === 0 ? (
+            <div style={{ padding: "1.5rem" }} className="sub-meta">
+              {batches.length === 0 ? (
+                <>
+                  No batches recorded yet. Ingest a CSV on the <Link to="/">Batches</Link>{" "}
+                  workspace.
+                </>
+              ) : (
+                "No batches match your filter."
+              )}
             </div>
           ) : (
             <div
@@ -119,12 +165,12 @@ export default function BatchesPage() {
                       Created At
                     </th>
                     <th scope="col" className="num-col">
-                      Inspect
+                      Actions
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {batches.map((b) => (
+                  {filteredBatches.map((b) => (
                     <tr key={b.batch_id}>
                       <th scope="row" className="mono">
                         {b.batch_id}
@@ -144,11 +190,22 @@ export default function BatchesPage() {
                       <td data-label="Created At" className="num-col mono tabular">
                         {b.created_at}
                       </td>
-                      <td data-label="Inspect" className="num-col">
-                        <Link className="btn btn-xs" to={`/batches/${b.batch_id}`}>
-                          Open
-                          <ExternalLink size={11} aria-hidden="true" />
-                        </Link>
+                      <td data-label="Actions" className="num-col">
+                        <div className="btn-row" style={{ justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            disabled={b.completed_count === 0}
+                            onClick={() => handleQuickZip(b.batch_id)}
+                          >
+                            <Archive size={12} aria-hidden="true" />
+                            ZIP
+                          </button>
+                          <Link className="btn btn-xs" to={`/batches/${b.batch_id}`}>
+                            Open
+                            <ExternalLink size={11} aria-hidden="true" />
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}

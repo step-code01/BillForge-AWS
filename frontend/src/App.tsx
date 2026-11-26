@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { FileText, History, Layers, ShieldCheck } from "lucide-react";
+import { FileText, History, Layers, Moon, ShieldCheck, Sun } from "lucide-react";
 import { BatchRecord, getHealth, listBatches } from "./api/client";
 import DashboardPage from "./pages/DashboardPage";
 import BatchesPage from "./pages/BatchesPage";
 import VerifyPage from "./pages/VerifyPage";
+
+type ThemeMode = "light" | "dark";
 
 function statusDotClass(status: string): string {
   if (status === "COMPLETED") return "dot-success";
@@ -12,11 +14,46 @@ function statusDotClass(status: string): string {
   return "dot-warning";
 }
 
+function getInitialTheme(): ThemeMode {
+  if (typeof document !== "undefined" && document.documentElement.dataset.theme === "dark") {
+    return "dark";
+  }
+  return "light";
+}
+
 export default function App() {
   const location = useLocation();
   const [runtimeMode, setRuntimeMode] = useState<string>("LOCAL");
   const [sesConfigured, setSesConfigured] = useState<boolean>(false);
   const [recentBatches, setRecentBatches] = useState<BatchRecord[]>([]);
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+
+  const applyTheme = useCallback((next: ThemeMode, persist: boolean) => {
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    if (persist) {
+      try {
+        localStorage.setItem("billforge-theme", next);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => {
+      try {
+        if (!localStorage.getItem("billforge-theme")) {
+          applyTheme(e.matches ? "dark" : "light", false);
+        }
+      } catch {
+        applyTheme(e.matches ? "dark" : "light", false);
+      }
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [applyTheme]);
 
   const loadRecent = useCallback(() => {
     listBatches()
@@ -99,7 +136,7 @@ export default function App() {
         <div className="sidebar-recent">
           <div className="sidebar-section-label">Recent Batches</div>
           {recentBatches.length === 0 ? (
-            <div style={{ paddingInline: "0.5rem", fontSize: "12px", color: "#71717a" }}>
+            <div className="sub-meta" style={{ paddingInline: "0.5rem" }}>
               No batches yet
             </div>
           ) : (
@@ -119,7 +156,7 @@ export default function App() {
                         />
                         <span className="recent-id">{b.batch_id}</span>
                       </span>
-                      <span className="tabular" style={{ color: "#71717a", fontSize: "11px" }}>
+                      <span className="recent-count tabular">
                         {b.completed_count}/{b.total_count}
                       </span>
                     </Link>
@@ -143,6 +180,23 @@ export default function App() {
             <span>Secrets</span>
             <strong className="mono">SSM</strong>
           </div>
+
+          <button
+            type="button"
+            className="theme-toggle"
+            aria-pressed={theme === "dark"}
+            onClick={() => applyTheme(theme === "dark" ? "light" : "dark", true)}
+          >
+            <span className="theme-toggle-label">
+              {theme === "dark" ? (
+                <Moon size={13} aria-hidden="true" />
+              ) : (
+                <Sun size={13} aria-hidden="true" />
+              )}
+              <span>Appearance</span>
+            </span>
+            <span className="mono">{theme === "dark" ? "DARK" : "LIGHT"}</span>
+          </button>
         </footer>
       </aside>
 

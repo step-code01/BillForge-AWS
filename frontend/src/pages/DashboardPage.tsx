@@ -92,6 +92,12 @@ export default function DashboardPage() {
     if (routeBatchId) {
       setActiveBatchId(routeBatchId);
       setActiveTab("invoices");
+      setStatusFilter("ALL");
+      setSearchQuery("");
+      setShowDispatchForm(false);
+      setDispatchListInput("");
+      setNotice("");
+      setErrorMsg("");
       return;
     }
     listBatches()
@@ -156,6 +162,9 @@ export default function DashboardPage() {
       setEmailLogs([]);
       setActiveTab("invoices");
       setStatusFilter("ALL");
+      setSearchQuery("");
+      setShowDispatchForm(false);
+      setDispatchListInput(presigned.mailing_list.join(", "));
       setActiveBatchId(presigned.batch_id);
       window.dispatchEvent(new Event("billforge:batches-updated"));
     } catch (err) {
@@ -201,6 +210,7 @@ export default function DashboardPage() {
     setExporting(true);
     try {
       const res = await getBatchZipUrl(batch.batch_id);
+      setNotice(`Exported ${res.filename} (${res.invoice_count} PDFs + audit_manifest.csv).`);
       window.open(res.download_url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to bundle batch ZIP archive");
@@ -215,6 +225,7 @@ export default function DashboardPage() {
     setExporting(true);
     try {
       const res = await getBatchAuditCsvUrl(batch.batch_id);
+      setNotice(`Exported ${res.filename} (${res.invoice_count} ledger records).`);
       window.open(res.download_url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to export audit CSV");
@@ -226,6 +237,10 @@ export default function DashboardPage() {
   async function handleManualDispatch(e: FormEvent) {
     e.preventDefault();
     if (!batch) return;
+    if (!sendToBuyers && !dispatchListInput.trim()) {
+      setErrorMsg("Enter at least one mailing-list address or enable buyer PDF emails.");
+      return;
+    }
     setErrorMsg("");
     setDispatching(true);
     try {
@@ -270,6 +285,8 @@ export default function DashboardPage() {
           Math.round(((batch.completed_count + batch.failed_count) / batch.total_count) * 100),
         )
       : 0;
+
+  const canDispatchMail = sendToBuyers || dispatchListInput.trim().length > 0;
 
   return (
     <div>
@@ -405,6 +422,29 @@ export default function DashboardPage() {
               )}
             </div>
 
+            {batch?.errors && batch.errors.length > 0 && (
+              <div
+                className={`alert-bar ${batch.status === "FAILED" ? "is-error" : "is-warning"}`}
+                role="alert"
+                style={{ alignItems: "flex-start" }}
+              >
+                <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: "2px" }} />
+                <div>
+                  <strong>
+                    CSV Validation Errors ({batch.errors.length} skipped row
+                    {batch.errors.length === 1 ? "" : "s"})
+                  </strong>
+                  <ul className="error-list">
+                    {batch.errors.map((err, idx) => (
+                      <li key={`${err.row}-${idx}`}>
+                        <span className="mono">Row {err.row}:</span> {err.error}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+
             {!batch || batch.status === "PENDING_UPLOAD" ? (
               <div className="surface-card surface-padded">
                 <p className="sub-meta" style={{ margin: 0 }}>
@@ -483,11 +523,20 @@ export default function DashboardPage() {
                           />
                           <span>Email PDF to each buyer</span>
                         </label>
-                        <button type="submit" className="btn btn-primary" disabled={dispatching}>
+                        <button
+                          type="submit"
+                          className="btn btn-primary"
+                          disabled={dispatching || !canDispatchMail}
+                        >
                           <Send size={13} aria-hidden="true" />
                           {dispatching ? "Sending..." : "Send Dispatch"}
                         </button>
                       </div>
+                      {!canDispatchMail && (
+                        <div className="sub-meta" style={{ marginTop: "0.45rem" }}>
+                          Enter mailing-list recipients or select buyer PDF delivery to dispatch.
+                        </div>
+                      )}
                     </form>
                   )}
 
@@ -544,94 +593,101 @@ export default function DashboardPage() {
                   </div>
 
                   {activeTab === "invoices" ? (
-                    <div
-                      tabIndex={0}
-                      role="region"
-                      aria-labelledby="invoice-table-caption"
-                      className="table-wrapper"
-                    >
-                      <table className="data-table">
-                        <caption id="invoice-table-caption" className="visually-hidden">
-                          Generated GST invoices for batch {batch.batch_id}
-                        </caption>
-                        <thead>
-                          <tr>
-                            <th scope="col">Invoice</th>
-                            <th scope="col">Recipient</th>
-                            <th scope="col">Tax Regime</th>
-                            <th scope="col" className="num-col">
-                              Grand Total
-                            </th>
-                            <th scope="col" className="num-col">
-                              Render
-                            </th>
-                            <th scope="col">PDF Status</th>
-                            <th scope="col">Email</th>
-                            <th scope="col" className="num-col">
-                              Actions
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredInvoices.map((inv) => (
-                            <tr key={inv.invoice_id}>
-                              <th scope="row">
-                                <div>{inv.invoice_number}</div>
-                                <div className="mono" style={{ color: "#71717a" }}>
-                                  {inv.invoice_id}
-                                </div>
+                    filteredInvoices.length === 0 ? (
+                      <div style={{ padding: "1.5rem" }} className="sub-meta">
+                        No invoices match the current filter.
+                      </div>
+                    ) : (
+                      <div
+                        tabIndex={0}
+                        role="region"
+                        aria-labelledby="invoice-table-caption"
+                        className="table-wrapper"
+                      >
+                        <table className="data-table">
+                          <caption id="invoice-table-caption" className="visually-hidden">
+                            Generated GST invoices for batch {batch.batch_id}
+                          </caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Invoice</th>
+                              <th scope="col">Recipient</th>
+                              <th scope="col">Tax Regime</th>
+                              <th scope="col" className="num-col">
+                                Grand Total
                               </th>
-                              <td data-label="Recipient">
-                                <div>{inv.buyer_name}</div>
-                                <div style={{ fontSize: "12px", color: "#71717a" }}>
-                                  {inv.buyer_email}
-                                </div>
-                              </td>
-                              <td data-label="Tax Regime" className="tabular">
-                                {inv.tax_type === "INTRA" ? "CGST+SGST" : "IGST"} ({inv.gst_rate}%)
-                              </td>
-                              <td data-label="Grand Total" className="num-col tabular">
-                                <strong>{formatInr(inv.total_amount)}</strong>
-                              </td>
-                              <td data-label="Render" className="num-col tabular">
-                                {inv.render_ms ? `${inv.render_ms} ms` : "—"}
-                              </td>
-                              <td data-label="PDF Status">
-                                <StatusPill status={inv.status} />
-                              </td>
-                              <td data-label="Email">
-                                <StatusPill status={inv.email_status || "NOT_SENT"} />
-                              </td>
-                              <td data-label="Actions" className="num-col">
-                                <div className="btn-row" style={{ justifyContent: "flex-end" }}>
-                                  <button
-                                    type="button"
-                                    className="btn btn-xs"
-                                    disabled={inv.status !== "COMPLETED"}
-                                    onClick={() => handleDownloadPdf(inv.invoice_id)}
-                                  >
-                                    <Download size={12} aria-hidden="true" />
-                                    PDF
-                                  </button>
-                                  <Link
-                                    className="btn btn-xs"
-                                    to={`/verify/${inv.invoice_id}?sig=${encodeURIComponent(
-                                      inv.verification_sig || "",
-                                    )}`}
-                                  >
-                                    <ShieldCheck size={12} aria-hidden="true" />
-                                    Verify
-                                    <ExternalLink size={11} aria-hidden="true" />
-                                  </Link>
-                                </div>
-                              </td>
+                              <th scope="col" className="num-col">
+                                Render
+                              </th>
+                              <th scope="col">PDF Status</th>
+                              <th scope="col">Email</th>
+                              <th scope="col" className="num-col">
+                                Actions
+                              </th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {filteredInvoices.map((inv) => (
+                              <tr key={inv.invoice_id}>
+                                <th scope="row">
+                                  <div>{inv.invoice_number}</div>
+                                  <div className="mono sub-meta">{inv.invoice_id}</div>
+                                </th>
+                                <td data-label="Recipient">
+                                  <div>{inv.buyer_name}</div>
+                                  <div className="sub-meta">{inv.buyer_email}</div>
+                                </td>
+                                <td data-label="Tax Regime" className="tabular">
+                                  {inv.tax_type === "INTRA" ? "CGST+SGST" : "IGST"} ({inv.gst_rate}%)
+                                </td>
+                                <td data-label="Grand Total" className="num-col tabular">
+                                  <strong>{formatInr(inv.total_amount)}</strong>
+                                </td>
+                                <td data-label="Render" className="num-col tabular">
+                                  {inv.render_ms ? `${inv.render_ms} ms` : "—"}
+                                </td>
+                                <td data-label="PDF Status">
+                                  <StatusPill status={inv.status} />
+                                  {inv.status === "FAILED" && inv.error_message && (
+                                    <div className="sub-meta" style={{ marginTop: "0.2rem" }}>
+                                      {inv.error_message}
+                                    </div>
+                                  )}
+                                </td>
+                                <td data-label="Email">
+                                  <StatusPill status={inv.email_status || "NOT_SENT"} />
+                                </td>
+                                <td data-label="Actions" className="num-col">
+                                  <div className="btn-row" style={{ justifyContent: "flex-end" }}>
+                                    <button
+                                      type="button"
+                                      className="btn btn-xs"
+                                      disabled={inv.status !== "COMPLETED"}
+                                      onClick={() => handleDownloadPdf(inv.invoice_id)}
+                                    >
+                                      <Download size={12} aria-hidden="true" />
+                                      PDF
+                                    </button>
+                                    <Link
+                                      className="btn btn-xs"
+                                      to={`/verify/${inv.invoice_id}?sig=${encodeURIComponent(
+                                        inv.verification_sig || "",
+                                      )}`}
+                                    >
+                                      <ShieldCheck size={12} aria-hidden="true" />
+                                      Verify
+                                      <ExternalLink size={11} aria-hidden="true" />
+                                    </Link>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
                   ) : emailLogs.length === 0 ? (
-                    <div style={{ padding: "1.5rem", color: "#71717a", fontSize: "13px" }}>
+                    <div style={{ padding: "1.5rem" }} className="sub-meta">
                       No emails dispatched for this batch yet. Click <strong>Dispatch Mail</strong>{" "}
                       above to send PDFs or a mailing-list digest.
                     </div>
@@ -667,7 +723,7 @@ export default function DashboardPage() {
                               <td data-label="Status">
                                 <StatusPill status={log.status} />
                               </td>
-                              <td data-label="Detail" style={{ color: "#52525b" }}>
+                              <td data-label="Detail" className="detail-muted">
                                 {log.detail}
                               </td>
                               <td data-label="Sent At" className="num-col mono tabular">
