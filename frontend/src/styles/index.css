@@ -1,30 +1,30 @@
 :root {
   color-scheme: light;
-  --bg-canvas: #f6f7f9;
-  --bg-sidebar: #f0f2f6;
+  --bg-canvas: #fafafa;
+  --bg-sidebar: #f4f4f5;
   --bg-surface: #ffffff;
-  --bg-hover: #eef1f6;
-  --hover-tint: rgb(15 23 42 / 0.04);
-  --tab-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
-  --backdrop: rgb(15 23 42 / 0.45);
-  --border: #e2e6ee;
-  --border-strong: #cbd2e0;
-  --ink: #0f172a;
-  --ink-secondary: #475569;
-  --ink-muted: #64748b;
-  --cta-bg: #0f172a;
-  --cta-hover: #1e293b;
+  --bg-hover: #fafafa;
+  --hover-tint: rgb(9 9 11 / 0.04);
+  --tab-shadow: 0 1px 2px rgb(9 9 11 / 0.06);
+  --backdrop: rgb(9 9 11 / 0.45);
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --ink: #09090b;
+  --ink-secondary: #52525b;
+  --ink-muted: #71717a;
+  --cta-bg: #09090b;
+  --cta-hover: #27272a;
   --cta-ink: #ffffff;
-  --green: #15803d;
-  --green-ink: #14532d;
-  --green-bg: #ecfdf3;
-  --green-border: #bbf7d0;
-  --amber: #b45309;
-  --amber-ink: #78350f;
-  --amber-bg: #fef3c7;
+  --green: #059669;
+  --green-ink: #065f46;
+  --green-bg: #ecfdf5;
+  --green-border: #a7f3d0;
+  --amber: #d97706;
+  --amber-ink: #92400e;
+  --amber-bg: #fffbeb;
   --amber-border: #fde68a;
-  --red: #b91c1c;
-  --red-ink: #7f1d1d;
+  --red: #dc2626;
+  --red-ink: #991b1b;
   --red-bg: #fef2f2;
   --red-border: #fecaca;
   --radius: 6px;
@@ -33,33 +33,33 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #0e1116;
-  --bg-sidebar: #12161d;
-  --bg-surface: #171c24;
-  --bg-hover: #1e2430;
-  --hover-tint: rgb(230 234 240 / 0.05);
-  --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-  --backdrop: rgb(8 10 14 / 0.65);
-  --border: #262d3b;
-  --border-strong: #333c4e;
-  --ink: #e6eaf0;
-  --ink-secondary: #9aa4b2;
-  --ink-muted: #6b7585;
-  --cta-bg: #e6eaf0;
-  --cta-hover: #d3dae4;
-  --cta-ink: #0e1116;
-  --green: #34d399;
-  --green-ink: #a7f3d0;
-  --green-bg: #0f2922;
-  --green-border: #1d473b;
-  --amber: #fbbf24;
-  --amber-ink: #fde68a;
-  --amber-bg: #2a2112;
-  --amber-border: #4a3a1e;
-  --red: #f87171;
-  --red-ink: #fecaca;
-  --red-bg: #2d161a;
-  --red-border: #52262d;
+  --bg-canvas: #0f1011;
+  --bg-sidebar: #131416;
+  --bg-surface: #18191b;
+  --bg-hover: #202124;
+  --hover-tint: rgb(255 255 255 / 0.04);
+  --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+  --backdrop: rgb(0 0 0 / 0.65);
+  --border: rgb(255 255 255 / 0.07);
+  --border-strong: rgb(255 255 255 / 0.13);
+  --ink: #ededef;
+  --ink-secondary: #9898a0;
+  --ink-muted: #606066;
+  --cta-bg: #ededef;
+  --cta-hover: #dcdce0;
+  --cta-ink: #0f1011;
+  --green: #30a46c;
+  --green-ink: #b4e2ca;
+  --green-bg: rgb(48 164 108 / 0.08);
+  --green-border: rgb(48 164 108 / 0.22);
+  --amber: #e5a00d;
+  --amber-ink: #ebd19a;
+  --amber-bg: rgb(229 160 13 / 0.08);
+  --amber-border: rgb(229 160 13 / 0.22);
+  --red: #e5484d;
+  --red-ink: #f0b4b6;
+  --red-bg: rgb(229 72 77 / 0.08);
+  --red-border: rgb(229 72 77 / 0.22);
 }
 
 *,
@@ -428,6 +428,16 @@ body {
   font-size: 12px;
 }
 
+:root[data-theme="dark"] .btn:not(.btn-primary) {
+  background: rgb(255 255 255 / 0.03);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="dark"] .btn:not(.btn-primary):hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.07);
+  border-color: rgb(255 255 255 / 0.2);
+}
+
 /* Workspace Header Row */
 .batch-header {
   display: flex;
@@ -570,6 +580,15 @@ body {
   background: var(--red-bg);
   border-color: var(--red-border);
   color: var(--red-ink);
+}
+
+:root[data-theme="dark"] .status-pill,
+:root[data-theme="dark"] .status-pill.is-success,
+:root[data-theme="dark"] .status-pill.is-warning,
+:root[data-theme="dark"] .status-pill.is-danger {
+  background: rgb(255 255 255 / 0.04);
+  border-color: rgb(255 255 255 / 0.08);
+  color: #d0d0d4;
 }
 
 /* Surface Cards & Tabbed Ledger */
@@ -941,6 +960,78 @@ dialog.modal-dialog::backdrop {
   border-radius: var(--radius);
 }
 
+/* AWS-Style Create Form Sections */
+.section-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.9rem 1.15rem;
+  border-block-end: 1px solid var(--border);
+  background: var(--bg-canvas);
+}
+
+.section-num {
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 999px;
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-block-start: 1px;
+}
+
+.section-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.radio-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.radio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-canvas);
+  cursor: pointer;
+}
+
+.radio-card input[type="radio"] {
+  margin-block-start: 3px;
+  accent-color: var(--ink);
+}
+
+.radio-card.is-selected {
+  background: var(--bg-surface);
+  border-color: var(--ink);
+}
+
+.form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding-block-start: 0.35rem;
+}
+
 @media (max-width: 920px) {
   .console-shell {
     grid-template-columns: 1fr;
@@ -966,7 +1057,8 @@ dialog.modal-dialog::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .verify-layout {
+  .verify-layout,
+  .radio-grid {
     grid-template-columns: 1fr;
   }
 }

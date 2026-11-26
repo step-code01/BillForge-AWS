@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Archive, ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, Archive, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { BatchRecord, getBatchZipUrl, listBatches } from "../api/client";
 
 function formatInr(val: string | number): string {
@@ -102,6 +102,10 @@ export default function BatchesPage() {
             <RefreshCw size={13} aria-hidden="true" />
             Refresh
           </button>
+          <Link to="/batches/new" className="btn btn-primary">
+            <Plus size={14} aria-hidden="true" />
+            Create Batch
+          </Link>
         </div>
       </header>
 

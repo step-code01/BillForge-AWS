@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { FileText, History, Layers, Moon, ShieldCheck, Sun } from "lucide-react";
+import { FileText, Home, Layers, Moon, ShieldCheck, Sun } from "lucide-react";
 import { BatchRecord, getHealth, listBatches } from "./api/client";
+import OverviewPage from "./pages/OverviewPage";
+import CreateBatchPage from "./pages/CreateBatchPage";
 import DashboardPage from "./pages/DashboardPage";
 import BatchesPage from "./pages/BatchesPage";
 import VerifyPage from "./pages/VerifyPage";
@@ -101,8 +103,8 @@ export default function App() {
               <NavLink to="/" end className="sidebar-link">
                 {({ isActive }) => (
                   <>
-                    <FileText size={15} aria-hidden="true" />
-                    <span>Batches</span>
+                    <Home size={15} aria-hidden="true" />
+                    <span>Overview</span>
                     {isActive && <span className="visually-hidden">(current)</span>}
                   </>
                 )}
@@ -112,8 +114,8 @@ export default function App() {
               <NavLink to="/batches" className="sidebar-link">
                 {({ isActive }) => (
                   <>
-                    <History size={15} aria-hidden="true" />
-                    <span>Ledger History</span>
+                    <FileText size={15} aria-hidden="true" />
+                    <span>Batches</span>
                     {isActive && <span className="visually-hidden">(current)</span>}
                   </>
                 )}
@@ -203,8 +205,9 @@ export default function App() {
       <div className="workspace-col">
         <main id="main-content" tabIndex={-1}>
           <Routes>
-            <Route path="/" element={<DashboardPage />} />
+            <Route path="/" element={<OverviewPage />} />
             <Route path="/batches" element={<BatchesPage />} />
+            <Route path="/batches/new" element={<CreateBatchPage />} />
             <Route path="/batches/:batchId" element={<DashboardPage />} />
             <Route path="/verify" element={<VerifyPage />} />
             <Route path="/verify/:invoiceId" element={<VerifyPage />} />
