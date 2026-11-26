@@ -22,6 +22,8 @@ class Settings:
     signing_secret: str
     signing_secret_param: str
     ses_sender_email: str
+    cognito_user_pool_id: str
+    cognito_client_id: str
     frontend_base_url: str
     presigned_expiry_seconds: int
     local_data_dir: str
@@ -39,6 +41,8 @@ class Settings:
             ),
             signing_secret_param=os.environ.get("SIGNING_SECRET_PARAM", "").strip(),
             ses_sender_email=os.environ.get("SES_SENDER_EMAIL", "").strip(),
+            cognito_user_pool_id=os.environ.get("COGNITO_USER_POOL_ID", "").strip(),
+            cognito_client_id=os.environ.get("COGNITO_CLIENT_ID", "").strip(),
             frontend_base_url=os.environ.get(
                 "FRONTEND_BASE_URL", "http://localhost:5173"
             ).rstrip("/"),

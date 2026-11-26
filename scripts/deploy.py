@@ -20,7 +20,40 @@ TEMPLATE_PATH = ROOT / "infra" / "template.yaml"
 FRONTEND_DIR = ROOT / "frontend"
 
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "backend" / "src"))
+from common.auth import DEMO_USERS  # noqa: E402
 from package_lambdas import build_bundle  # noqa: E402
+
+
+def _ensure_demo_cognito_users(cognito, user_pool_id: str) -> None:
+    """Idempotently provision Admin and Auditor demo users in Cognito."""
+    for email, spec in DEMO_USERS.items():
+        try:
+            cognito.admin_create_user(
+                UserPoolId=user_pool_id,
+                Username=email,
+                UserAttributes=[
+                    {"Name": "email", "Value": email},
+                    {"Name": "email_verified", "Value": "true"},
+                ],
+                MessageAction="SUPPRESS",
+            )
+            print(f"Created Cognito user: {email}")
+        except cognito.exceptions.UsernameExistsException:
+            pass
+
+        cognito.admin_set_user_password(
+            UserPoolId=user_pool_id,
+            Username=email,
+            Password=spec["password"],
+            Permanent=True,
+        )
+        for group_name in spec["groups"]:
+            cognito.admin_add_user_to_group(
+                UserPoolId=user_pool_id,
+                Username=email,
+                GroupName=group_name,
+            )
 
 
 def _ensure_artifacts_bucket(s3, bucket_name: str, region: str) -> None:
@@ -142,6 +175,11 @@ def main() -> None:
     api_endpoint = outputs["ApiEndpoint"]
     frontend_bucket = outputs["FrontendBucketName"]
     frontend_url = outputs["FrontendWebsiteUrl"]
+    user_pool_id = outputs.get("CognitoUserPoolId", "")
+
+    if user_pool_id:
+        cognito = session.client("cognito-idp")
+        _ensure_demo_cognito_users(cognito, user_pool_id)
 
     print(f"Building frontend with VITE_API_BASE_URL={api_endpoint}...")
     env = dict(os.environ)
@@ -152,11 +190,15 @@ def main() -> None:
     _sync_frontend_to_s3(s3, FRONTEND_DIR / "dist", frontend_bucket)
 
     print("\n=== BillForge Deployment Complete ===")
-    print(f"Portal URL:     {frontend_url}")
-    print(f"API Endpoint:   {api_endpoint}")
-    print(f"Storage Bucket: {outputs['StorageBucketName']}")
-    print(f"CloudWatch:     {outputs['DashboardUrl']}")
-    print(f"SNS Alerts ARN: {outputs['AlertsTopicArn']}")
+    print(f"Portal URL:        {frontend_url}")
+    print(f"API Endpoint:      {api_endpoint}")
+    print(f"Storage Bucket:    {outputs['StorageBucketName']}")
+    print(f"Cognito User Pool: {user_pool_id}")
+    print(f"Cognito Client ID: {outputs.get('CognitoClientId', '')}")
+    print("Demo Admin Login:   admin@billforge.dev / Admin@123")
+    print("Demo Auditor Login: auditor@billforge.dev / Auditor@123")
+    print(f"CloudWatch:        {outputs['DashboardUrl']}")
+    print(f"SNS Alerts ARN:    {outputs['AlertsTopicArn']}")
     if args.alert_email:
         print(f"Note: Confirm the SNS subscription email sent to {args.alert_email}.")
 

@@ -322,6 +322,8 @@ Resources:
           DDB_TABLE: !Ref BillForgeTable
           SIGNING_SECRET_PARAM: !Ref BillForgeSigningSecretParam
           SES_SENDER_EMAIL: !Ref SenderEmail
+          COGNITO_USER_POOL_ID: !Ref BillForgeUserPool
+          COGNITO_CLIENT_ID: !Ref BillForgeUserPoolClient
           FRONTEND_BASE_URL: !If
             - HasCustomFrontendUrl
             - !Ref FrontendBaseUrl
@@ -449,7 +451,53 @@ Resources:
             Function: !GetAtt BillForgeIngestFunction.Arn
 
   # ---------------------------------------------------------------------------
-  # 8. Amazon API Gateway (HTTP API v2)
+  # 8. Amazon Cognito User Pool & RBAC Groups (Admin / Auditor)
+  # ---------------------------------------------------------------------------
+  BillForgeUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "${ProjectName}-users"
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  BillForgeUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "${ProjectName}-web-client"
+      UserPoolId: !Ref BillForgeUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_SRP_AUTH
+
+  BillForgeAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Admin
+      Description: Full access to create batches, dispatch SES emails, and revoke invoices
+      Precedence: 1
+      UserPoolId: !Ref BillForgeUserPool
+
+  BillForgeAuditorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Auditor
+      Description: Read-only audit access to inspect batches, export Audit CSV, and preview PDFs
+      Precedence: 2
+      UserPoolId: !Ref BillForgeUserPool
+
+  # ---------------------------------------------------------------------------
+  # 9. Amazon API Gateway (HTTP API v2 + Cognito JWT Authorizer)
   # ---------------------------------------------------------------------------
   BillForgeHttpApi:
     Type: AWS::ApiGatewayV2::Api
@@ -468,6 +516,19 @@ Resources:
           - Content-Type
           - Authorization
 
+  BillForgeCognitoAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      AuthorizerType: JWT
+      Name: !Sub "${ProjectName}-cognito-jwt"
+      IdentitySource:
+        - "$request.header.Authorization"
+      JwtConfiguration:
+        Audience:
+          - !Ref BillForgeUserPoolClient
+        Issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${BillForgeUserPool}"
+
   BillForgeHttpIntegration:
     Type: AWS::ApiGatewayV2::Integration
     Properties:
@@ -476,11 +537,119 @@ Resources:
       IntegrationUri: !GetAtt BillForgeApiFunction.Arn
       PayloadFormatVersion: "2.0"
 
-  BillForgeHttpRoute:
+  # Public routes (health check, login, QR verification, preflight)
+  BillForgeHealthRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
       ApiId: !Ref BillForgeHttpApi
-      RouteKey: "$default"
+      RouteKey: "GET /api/health"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeLoginRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "POST /api/auth/login"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeVerifyRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "GET /api/verify/{invoice_id}"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeOptionsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "OPTIONS /{proxy+}"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  # Protected routes (require valid Cognito IdToken JWT)
+  BillForgeAuthMeRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "GET /api/auth/me"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeListBatchesRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "GET /api/batches"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeUploadUrlRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "POST /api/batches/upload-url"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeGetBatchRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "GET /api/batches/{batch_id}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeBatchZipRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "GET /api/batches/{batch_id}/download-zip"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeBatchAuditCsvRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "GET /api/batches/{batch_id}/audit-csv"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeBatchDispatchRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "POST /api/batches/{batch_id}/dispatch-emails"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeInvoiceDownloadRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "GET /api/invoices/{invoice_id}/download"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
+      Target: !Sub "integrations/${BillForgeHttpIntegration}"
+
+  BillForgeInvoiceRevokeRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BillForgeHttpApi
+      RouteKey: "POST /api/invoices/{invoice_id}/revoke"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref BillForgeCognitoAuthorizer
       Target: !Sub "integrations/${BillForgeHttpIntegration}"
 
   BillForgeHttpStage:
@@ -499,7 +668,7 @@ Resources:
       SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BillForgeHttpApi}/*"
 
   # ---------------------------------------------------------------------------
-  # 9. Amazon CloudWatch Observability Dashboard
+  # 10. Amazon CloudWatch Observability Dashboard
   # ---------------------------------------------------------------------------
   BillForgeDashboard:
     Type: AWS::CloudWatch::Dashboard
@@ -596,6 +765,12 @@ Outputs:
   SigningSecretParamName:
     Description: AWS SSM Parameter Store path holding the HMAC signing secret
     Value: !Ref BillForgeSigningSecretParam
+  CognitoUserPoolId:
+    Description: Amazon Cognito User Pool ID for BillForge console authentication
+    Value: !Ref BillForgeUserPool
+  CognitoClientId:
+    Description: Amazon Cognito App Client ID for the React frontend
+    Value: !Ref BillForgeUserPoolClient
   DashboardUrl:
     Description: Direct link to the CloudWatch Observability Dashboard
     Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${ProjectName}-observability"

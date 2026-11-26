@@ -888,8 +888,11 @@ dialog.modal-dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  flex: 1 1 200px;
   min-inline-size: 0;
+}
+
+.form-row > .field {
+  flex: 1 1 200px;
 }
 
 .field label {
@@ -1267,6 +1270,126 @@ dialog.modal-dialog.modal-dialog-wide[open] {
   font-size: 13px;
   color: var(--ink-muted);
   text-align: center;
+}
+
+/* Auth Login Gate, Role Badges & Public Verify Shell */
+.login-shell {
+  min-block-size: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: var(--bg-canvas);
+}
+
+.login-card {
+  inline-size: min(400px, 100%);
+  padding: 1.35rem;
+}
+
+.create-batch-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  overflow: auto;
+}
+
+.login-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-end: 0.5rem;
+}
+
+.demo-role-box {
+  margin-block-start: 1.15rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.demo-role-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.demo-role-grid .btn {
+  justify-content: center;
+}
+
+.login-footer {
+  margin-block-start: 1rem;
+  padding-block-start: 0.9rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.user-card {
+  padding: 0.45rem 0.5rem;
+  margin-block-end: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+}
+
+.user-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.user-email {
+  font-size: 11px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-badge {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-secondary);
+  background: var(--bg-canvas);
+  flex-shrink: 0;
+}
+
+.role-badge.is-admin {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.sidebar-footer-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin-block-start: 0.25rem;
+}
+
+.sidebar-footer-actions .theme-toggle {
+  margin-block-start: 0;
+  justify-content: center;
+}
+
+.public-shell {
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+
+.public-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 1.5rem;
+  background: var(--bg-sidebar);
+  border-block-end: 1px solid var(--border);
 }
 
 @media (max-width: 920px) {

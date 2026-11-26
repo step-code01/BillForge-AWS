@@ -78,10 +78,59 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
         ],
     )
 
-    # 1. Request Pre-Signed PUT URL with auto_email & mailing_list enabled
+    # 0. Verify unauthenticated workspace route returns 401 and RBAC login works
+    unauth_resp = api_handler(
+        {
+            "rawPath": "/api/batches",
+            "requestContext": {"http": {"method": "GET"}},
+        }
+    )
+    assert unauth_resp["statusCode"] == 401
+
+    auditor_login = api_handler(
+        {
+            "rawPath": "/api/auth/login",
+            "requestContext": {"http": {"method": "POST"}},
+            "body": json.dumps(
+                {"email": "auditor@billforge.dev", "password": "Auditor@123"}
+            ),
+            "isBase64Encoded": False,
+        }
+    )
+    assert auditor_login["statusCode"] == 200
+    auditor_payload = json.loads(auditor_login["body"])
+    assert auditor_payload["user"]["role"] == "Auditor"
+    auditor_headers = {"Authorization": f"Bearer {auditor_payload['token']}"}
+
+    auditor_upload_denied = api_handler(
+        {
+            "rawPath": "/api/batches/upload-url",
+            "requestContext": {"http": {"method": "POST"}},
+            "headers": auditor_headers,
+            "body": json.dumps({"filename": "denied.csv"}),
+            "isBase64Encoded": False,
+        }
+    )
+    assert auditor_upload_denied["statusCode"] == 403
+
+    admin_login = api_handler(
+        {
+            "rawPath": "/api/auth/login",
+            "requestContext": {"http": {"method": "POST"}},
+            "body": json.dumps({"email": "admin@billforge.dev", "password": "Admin@123"}),
+            "isBase64Encoded": False,
+        }
+    )
+    assert admin_login["statusCode"] == 200
+    admin_payload = json.loads(admin_login["body"])
+    assert admin_payload["user"]["role"] == "Admin"
+    admin_headers = {"Authorization": f"Bearer {admin_payload['token']}"}
+
+    # 1. Request Pre-Signed PUT URL with auto_email & mailing_list enabled (Admin)
     upload_req = {
         "rawPath": "/api/batches/upload-url",
         "requestContext": {"http": {"method": "POST"}},
+        "headers": admin_headers,
         "body": json.dumps(
             {
                 "filename": "sample_invoices.csv",
@@ -143,11 +192,12 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
 
     assert processed_msgs == 15
 
-    # 5. Query batch status, invoices, and SES email logs via API Lambda
+    # 5. Query batch status, invoices, and SES email logs via API Lambda (Auditor read allowed)
     batch_resp = api_handler(
         {
             "rawPath": f"/api/batches/{batch_id}",
             "requestContext": {"http": {"method": "GET"}},
+            "headers": auditor_headers,
         }
     )
     assert batch_resp["statusCode"] == 200
@@ -169,6 +219,7 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
         {
             "rawPath": f"/api/batches/{batch_id}/download-zip",
             "requestContext": {"http": {"method": "GET"}},
+            "headers": admin_headers,
         }
     )
     assert zip_resp["statusCode"] == 200
@@ -182,21 +233,34 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
         assert "audit_manifest.csv" in names
         assert len([n for n in names if n.endswith(".pdf")]) == 15
 
-    # 7. Verify Audit CSV export
+    # 7. Verify Audit CSV export (Auditor allowed)
     audit_resp = api_handler(
         {
             "rawPath": f"/api/batches/{batch_id}/audit-csv",
             "requestContext": {"http": {"method": "GET"}},
+            "headers": auditor_headers,
         }
     )
     assert audit_resp["statusCode"] == 200
     assert json.loads(audit_resp["body"])["invoice_count"] == 15
 
-    # 8. Verify on-demand mailing-list dispatch endpoint
+    # 8. Verify on-demand mailing-list dispatch endpoint (Auditor denied, Admin allowed)
+    dispatch_denied = api_handler(
+        {
+            "rawPath": f"/api/batches/{batch_id}/dispatch-emails",
+            "requestContext": {"http": {"method": "POST"}},
+            "headers": auditor_headers,
+            "body": json.dumps({"mailing_list": "cfo@club.edu", "send_to_buyers": False}),
+            "isBase64Encoded": False,
+        }
+    )
+    assert dispatch_denied["statusCode"] == 403
+
     dispatch_resp = api_handler(
         {
             "rawPath": f"/api/batches/{batch_id}/dispatch-emails",
             "requestContext": {"http": {"method": "POST"}},
+            "headers": admin_headers,
             "body": json.dumps(
                 {"mailing_list": "cfo@club.edu", "send_to_buyers": False}
             ),
@@ -214,6 +278,7 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
         {
             "rawPath": f"/api/invoices/{inv_id}/download",
             "requestContext": {"http": {"method": "GET"}},
+            "headers": auditor_headers,
         }
     )
     assert dl_resp["statusCode"] == 200
@@ -225,6 +290,7 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
         {
             "rawPath": f"/api/invoices/{inv_id}/download",
             "requestContext": {"http": {"method": "GET"}},
+            "headers": auditor_headers,
             "queryStringParameters": {"inline": "1"},
         }
     )
@@ -269,11 +335,42 @@ def test_full_event_driven_aws_pipeline(monkeypatch) -> None:
     assert verify_missing["statusCode"] == 404
     assert json.loads(verify_missing["body"])["status"] == "NOT_FOUND"
 
-    # 11. Revoke invoice and verify public QR endpoint reflects REVOKED
+    # 11. Verify API Gateway Cognito JWT claims + Revoke RBAC (Auditor 403, Admin 200)
+    apigw_auditor_me = api_handler(
+        {
+            "rawPath": "/api/auth/me",
+            "requestContext": {
+                "http": {"method": "GET"},
+                "authorizer": {
+                    "jwt": {
+                        "claims": {
+                            "email": "aws-auditor@billforge.dev",
+                            "cognito:groups": "[Auditor]",
+                        }
+                    }
+                },
+            },
+        }
+    )
+    assert apigw_auditor_me["statusCode"] == 200
+    assert json.loads(apigw_auditor_me["body"])["user"]["role"] == "Auditor"
+
+    revoke_denied = api_handler(
+        {
+            "rawPath": f"/api/invoices/{inv_id}/revoke",
+            "requestContext": {"http": {"method": "POST"}},
+            "headers": auditor_headers,
+            "body": json.dumps({"reason": "Should fail"}),
+            "isBase64Encoded": False,
+        }
+    )
+    assert revoke_denied["statusCode"] == 403
+
     revoke_resp = api_handler(
         {
             "rawPath": f"/api/invoices/{inv_id}/revoke",
             "requestContext": {"http": {"method": "POST"}},
+            "headers": admin_headers,
             "body": json.dumps({"reason": "Cancelled order"}),
             "isBase64Encoded": False,
         }

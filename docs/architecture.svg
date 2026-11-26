@@ -1,0 +1,300 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1540 860" width="1540" height="860" font-family="Inter, Arial, Helvetica, sans-serif">
+
+<defs>
+  <linearGradient id="banner-grad" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#132538"/>
+    <stop offset="60%" stop-color="#0E4B5A"/>
+    <stop offset="100%" stop-color="#127A84"/>
+  </linearGradient>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+    <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#232F3E"/>
+  </marker>
+  <marker id="arrow-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+    <path d="M 10 1.2 L 1 5 L 10 8.8 z" fill="#232F3E"/>
+  </marker>
+  <marker id="arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+    <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#C92A2A"/>
+  </marker>
+</defs>
+
+<rect width="1540" height="860" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1540" height="64" fill="url(#banner-grad)"/>
+<text x="32" y="39" font-size="23" font-weight="700" fill="#FFFFFF" letter-spacing="-0.3">BillForge Serverless AWS Architecture</text>
+<text x="1508" y="31" text-anchor="end" font-size="14" font-weight="700" fill="#FFFFFF">AWS CLOUD (ap-south-1)</text>
+<text x="1508" y="48" text-anchor="end" font-size="11.5" fill="#D4EEF2">Event-Driven GST Invoicing &amp; Cryptographic Verification</text>
+
+
+<rect x="195" y="88" width="1145" height="744" rx="4" fill="#FFFFFF" stroke="#232F3E" stroke-width="1.8"/>
+<rect x="195" y="88" width="108" height="24" fill="#232F3E"/>
+<text x="249" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">AWS Cloud</text>
+
+
+<rect x="218" y="758" width="388" height="58" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="232" y="779" font-size="12" font-weight="700" fill="#161E2D">IAM Least-Privilege Execution Roles (3 Scoped Policies)</text>
+<text x="232" y="797" font-size="11" fill="#4A5568">ApiHandlerRole (DDB + S3 uploads/exports + SSM + SES) | BatchIngestRole (S3 uploads + SQS)</text>
+<text x="232" y="810" font-size="11" fill="#4A5568">PdfWorkerRole (SQS consume + S3 invoices/ PutObject + DDB update + SES)</text>
+
+
+<g transform="translate(84,190)">
+  <circle cx="-7" cy="-12" r="7" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M-20,14 C-20,1 6,1 6,14" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <circle cx="9" cy="-14" r="6" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M2,11 C4,1 21,1 21,11" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <text x="0" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#161E2D">Admin (Organizer)</text>
+  <text x="0" y="50" text-anchor="middle" font-size="11" fill="#4A5568">CSV batches, mail, revoke</text>
+</g>
+
+
+<g transform="translate(84,420)">
+  <circle cx="-7" cy="-12" r="7" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M-20,14 C-20,1 6,1 6,14" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <circle cx="9" cy="-14" r="6" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M2,11 C4,1 21,1 21,11" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <text x="0" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#161E2D">Auditor (Read-Only)</text>
+  <text x="0" y="50" text-anchor="middle" font-size="11" fill="#4A5568">Ledger &amp; Audit CSV export</text>
+</g>
+
+
+<g transform="translate(84,650)">
+  <circle cx="-7" cy="-12" r="7" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M-20,14 C-20,1 6,1 6,14" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <circle cx="9" cy="-14" r="6" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M2,11 C4,1 21,1 21,11" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <text x="0" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#161E2D">QR Code Verifier</text>
+  <text x="0" y="50" text-anchor="middle" font-size="11" fill="#4A5568">Buyer / Public verification</text>
+</g>
+
+
+<g transform="translate(1445,395)">
+  <circle cx="-7" cy="-12" r="7" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M-20,14 C-20,1 6,1 6,14" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <circle cx="9" cy="-14" r="6" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M2,11 C4,1 21,1 21,11" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <text x="0" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#161E2D">Buyer Email Inbox</text>
+  <text x="0" y="50" text-anchor="middle" font-size="11" fill="#4A5568">PDF attachment + digest</text>
+</g>
+
+
+<g transform="translate(1445,725)">
+  <circle cx="-7" cy="-12" r="7" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M-20,14 C-20,1 6,1 6,14" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <circle cx="9" cy="-14" r="6" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <path d="M2,11 C4,1 21,1 21,11" fill="none" stroke="#161E2D" stroke-width="2"/>
+  <text x="0" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#161E2D">Ops / Finance Alerts</text>
+  <text x="0" y="50" text-anchor="middle" font-size="11" fill="#4A5568">DLQ failure notifications</text>
+</g>
+
+<g transform="translate(335,190)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#3F8624"/>
+  
+        <path d="M-15,-14 L15,-14 L11,16 L-11,16 Z" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
+        <ellipse cx="0" cy="-14" rx="15" ry="4.5" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>
+        <path d="M-11,-3 C-5,1 5,1 11,-3" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+        <path d="M-9,6 C-4,9 4,9 9,6" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Amazon S3 Website</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">React 19 + Vite Console</text>
+</g>
+<g transform="translate(335,420)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#DD344C"/>
+  
+        <circle cx="0" cy="-8" r="7" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>
+        <path d="M-13,13 C-13,4 13,4 13,13" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+        <rect x="8" y="-17" width="11" height="9" rx="2" fill="#FFFFFF"/>
+        <circle cx="13.5" cy="-12.5" r="1.6" fill="#DD344C"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Amazon Cognito</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">User Pool (Admin / Auditor)</text>
+</g>
+<g transform="translate(335,650)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#E7157B"/>
+  
+        <path d="M-16,-12 L-8,-12 L-8,12 L-16,12" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M16,-12 L8,-12 L8,12 L16,12" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
+        <line x1="-18" y1="0" x2="-4" y2="0" stroke="#FFFFFF" stroke-width="2.4"/>
+        <line x1="4" y1="0" x2="18" y2="0" stroke="#FFFFFF" stroke-width="2.4"/>
+        <rect x="-4" y="-6" width="8" height="12" rx="1.5" fill="#FFFFFF"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">API Gateway HTTP API</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">JWT Auth + Public /verify</text>
+</g>
+<g transform="translate(610,190)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#3F8624"/>
+  
+        <path d="M-15,-14 L15,-14 L11,16 L-11,16 Z" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
+        <ellipse cx="0" cy="-14" rx="15" ry="4.5" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>
+        <path d="M-11,-3 C-5,1 5,1 11,-3" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+        <path d="M-9,6 C-4,9 4,9 9,6" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Private S3 Bucket</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">uploads/ | invoices/ | exports/</text>
+</g>
+<g transform="translate(610,420)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#E7157B"/>
+  
+        <circle cx="-6" cy="-2" r="7" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>
+        <path d="M1,-2 L16,-2 L16,5 M11,-2 L11,4" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">SSM Parameter Store</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">/billforge/signing-secret</text>
+</g>
+<g transform="translate(610,650)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#ED7100"/>
+  
+        <path d="M-11,-15 L-3,-15 L11,15 L4,15 L-1,3 L-8,15 L-14,15 L-4,-3 L-7,-9 L-11,-9 Z" fill="#FFFFFF"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Lambda: BillForgeApi</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">IAM: ApiHandlerRole</text>
+</g>
+<g transform="translate(885,190)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#ED7100"/>
+  
+        <path d="M-11,-15 L-3,-15 L11,15 L4,15 L-1,3 L-8,15 L-14,15 L-4,-3 L-7,-9 L-11,-9 Z" fill="#FFFFFF"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Lambda: BillForgeIngest</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">IAM: BatchIngestRole</text>
+</g>
+<g transform="translate(885,420)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#E7157B"/>
+  
+        <rect x="-17" y="-13" width="34" height="26" rx="2.5" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+        <rect x="-12" y="-8" width="6" height="16" fill="#FFFFFF"/>
+        <rect x="-3" y="-8" width="6" height="16" fill="#FFFFFF"/>
+        <rect x="6" y="-8" width="6" height="16" fill="#FFFFFF"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Amazon SQS Queue</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">BatchSize: 5 | Retry: 3</text>
+</g>
+<g transform="translate(885,650)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#3B48CC"/>
+  
+        <ellipse cx="0" cy="-13" rx="14" ry="4.5" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>
+        <path d="M-14,-13 L-14,11 C-14,14 14,14 14,11 L14,-13" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>
+        <path d="M-14,-5 C-14,-2 14,-2 14,-5 M-14,3 C-14,6 14,6 14,3" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+        <polygon points="3,-8 -3,1 2,1 -1,10 6,-1 1,-1" fill="#FFFFFF"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Amazon DynamoDB</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">BillForgeTable (PK/SK + GSI1)</text>
+</g>
+<g transform="translate(1210,190)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#ED7100"/>
+  
+        <path d="M-11,-15 L-3,-15 L11,15 L4,15 L-1,3 L-8,15 L-14,15 L-4,-3 L-7,-9 L-11,-9 Z" fill="#FFFFFF"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Lambda: BillForgeWorker</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">IAM: PdfWorkerRole</text>
+</g>
+<g transform="translate(1210,395)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#DD344C"/>
+  
+        <rect x="-17" y="-11" width="34" height="22" rx="2.5" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>
+        <path d="M-16,-10 L0,2 L16,-10" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linejoin="round"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Amazon SES</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">SendRawEmail (PDF &amp; Digest)</text>
+</g>
+<g transform="translate(1210,560)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#E7157B"/>
+  
+        <rect x="-17" y="-13" width="34" height="26" rx="2.5" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-dasharray="4 2"/>
+        <polygon points="0,-8 -8,7 8,7" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+        <line x1="0" y1="-3" x2="0" y2="2" stroke="#FFFFFF" stroke-width="2"/>
+        <circle cx="0" cy="4.6" r="1.1" fill="#FFFFFF"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">SQS Dead-Letter Queue</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">billforge-invoice-dlq</text>
+</g>
+<g transform="translate(1065,725)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#E7157B"/>
+  
+        <polyline points="-16,8 -6,-2 2,4 14,-10" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="-17" y="-14" width="34" height="28" rx="2.5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Amazon CloudWatch</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">EMF Dashboard + Alarm</text>
+</g>
+<g transform="translate(1235,725)">
+  <rect x="-32" y="-32" width="64" height="64" rx="6" fill="#E7157B"/>
+  
+        <circle cx="-11" cy="0" r="4.5" fill="#FFFFFF"/>
+        <circle cx="11" cy="-10" r="4" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+        <circle cx="11" cy="0" r="4" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+        <circle cx="11" cy="10" r="4" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+        <path d="M-6,-2 L7,-9 M-6,0 L7,0 M-6,2 L7,9" stroke="#FFFFFF" stroke-width="2"/>
+        
+  <text x="0" y="50" text-anchor="middle" font-size="13.5" font-weight="700" fill="#161E2D">Amazon SNS</text>
+  <text x="0" y="67" text-anchor="middle" font-size="11.5" font-weight="500" fill="#4A5568">DLQ Alert Topic</text>
+</g>
+<polyline points="125,185 295,185" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="190.2" y="162.0" width="103.6" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="242" y="174" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="242" dy="0">1. Open Portal</tspan></text>
+<polyline points="125,168 158,168 158,122 602,122 602,150" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="316.0" y="102.0" width="238.0" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="435" y="114" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="435" dy="0">4. Direct Pre-Signed CSV PUT (300s)</tspan></text>
+<polyline points="125,200 158,200 158,404 295,404" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="186.8" y="382.0" width="116.4" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="245" y="394" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="245" dy="0">2. Admin Sign-In</tspan></text>
+<polyline points="125,420 295,420" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="190.0" y="425.0" width="110.0" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="245" y="437" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="245" dy="0">Auditor Sign-In</tspan></text>
+<polyline points="125,436 172,436 172,540 310,540 310,610" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="199.4" y="518.0" width="97.2" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="248" y="530" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="248" dy="0">3. Bearer JWT</tspan></text>
+<polyline points="125,650 295,650" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="158.2" y="627.0" width="167.6" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="242" y="639" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="242" dy="0">GET /api/verify (Public)</tspan></text>
+<polyline points="335,492 335,610" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="335.0" y="546.0" width="78.0" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="374" y="558" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="374" dy="0">JWT Claims</tspan></text>
+<polyline points="375,650 570,650" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="456.0" y="656.0" width="78.0" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="495" y="668" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="495" dy="0">Invoke API</tspan></text>
+<polyline points="650,650 845,650" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"  marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+<rect x="683.4" y="627.0" width="129.2" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="748" y="639" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="748" dy="0">O(1) Ledger &amp; GSI1</tspan></text>
+<polyline points="610,610 610,492" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="551.8" y="542.0" width="116.4" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="610" y="554" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="610" dy="0">Read HMAC Secret</tspan></text>
+<polyline points="570,632 442,632 442,198 570,198" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="380.6" y="306.0" width="122.8" height="34.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="442" y="318" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="442" dy="0">Pre-Signed URLs &amp;</tspan><tspan x="442" dy="14">Batch ZIP Exports</tspan></text>
+<polyline points="650,190 845,190" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="657.8" y="167.0" width="180.4" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="748" y="179" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="748" dy="0">5. s3:ObjectCreated (.csv)</tspan></text>
+<polyline points="845,206 735,206 735,420 650,420" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="686.4" y="303.0" width="97.2" height="34.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="735" y="315" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="735" dy="0">Read Secret &amp;</tspan><tspan x="735" dy="14">Sign HMAC</tspan></text>
+<polyline points="885,262 885,380" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="817.2" y="314.0" width="135.6" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="885" y="326" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="885" dy="0">6. SendMessageBatch</tspan></text>
+<polyline points="925,180 985,180 985,634 925,634" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="930.0" y="270.0" width="110.0" height="34.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="985" y="282" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="985" dy="0">Write BATCH# &amp;</tspan><tspan x="985" dy="14">QUEUED Invoices</tspan></text>
+<polyline points="925,412 1075,412 1075,198 1170,198" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="1039.8" y="282.0" width="116.4" height="34.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1098" y="294" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="1098" dy="0">7. Event Trigger</tspan><tspan x="1098" dy="14">(Max 5 msgs)</tspan></text>
+<polyline points="1210,150 1210,140 632,140 632,150" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="861.6" y="122.0" width="186.8" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="955" y="134" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="955" dy="0">8a. PutObject PDF (AES-256)</tspan></text>
+<polyline points="1170,166 985,166" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="1007.0" y="145.0" width="142.0" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1078" y="157" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="1078" dy="0">8b. Status + SHA-256</tspan></text>
+<polyline points="1210,262 1210,355" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="1158.2" y="302.0" width="103.6" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1210" y="314" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="1210" dy="0">8c. Attach PDF</tspan></text>
+<polyline points="1250,395 1410,395" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="1322.6" y="372.0" width="90.8" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1368" y="384" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="1368" dy="0">SES Delivery</tspan></text>
+<polyline points="925,438 955,438 955,560 1170,560" fill="none" stroke="#C92A2A" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"  marker-end="url(#arrow-red)"/>
+<rect x="1026.8" y="537.0" width="116.4" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1085" y="549" text-anchor="middle" font-size="11.5" font-weight="600" fill="#C92A2A"><tspan x="1085" dy="0">After 3 failures</tspan></text>
+<polyline points="1210,632 1210,668 1065,668 1065,686" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="1086.2" y="648.0" width="103.6" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1138" y="660" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="1138" dy="0">DLQ Depth &gt;= 1</tspan></text>
+<polyline points="1105,725 1195,725" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="1127.0" y="702.0" width="46.0" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1150" y="714" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="1150" dy="0">Alert</tspan></text>
+<polyline points="1275,725 1410,725" fill="none" stroke="#232F3E" stroke-width="1.8" stroke-linejoin="round"   marker-end="url(#arrow)"/>
+<rect x="1332.2" y="702.0" width="71.6" height="20.0" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>
+<text x="1368" y="714" text-anchor="middle" font-size="11.5" font-weight="600" fill="#232F3E"><tspan x="1368" dy="0">SNS Email</tspan></text>
+</svg>

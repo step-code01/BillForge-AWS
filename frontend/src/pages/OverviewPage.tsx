@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Archive, ArrowRight, ExternalLink, Plus, ShieldCheck } from "lucide-react";
 import { BatchRecord, getBatchZipUrl, listBatches } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import { useCreateBatchModal } from "../context/CreateBatchModalContext";
 import { SidebarReopenButton } from "../context/SidebarContext";
 
 function formatInr(val: string | number): string {
@@ -34,6 +36,8 @@ function BatchStatusPill({ status }: { status: string }) {
 }
 
 export default function OverviewPage() {
+  const { isAdmin } = useAuth();
+  const { openCreateBatchModal } = useCreateBatchModal();
   const [batches, setBatches] = useState<BatchRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -89,10 +93,12 @@ export default function OverviewPage() {
             <ShieldCheck size={14} aria-hidden="true" />
             Verify Invoice
           </Link>
-          <Link to="/batches/new" className="btn btn-primary">
-            <Plus size={14} aria-hidden="true" />
-            Create Batch
-          </Link>
+          {isAdmin && (
+            <button type="button" className="btn btn-primary" onClick={openCreateBatchModal}>
+              <Plus size={14} aria-hidden="true" />
+              Create Batch
+            </button>
+          )}
         </div>
       </header>
 

@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import {
   AlertTriangle,
   Archive,
@@ -28,6 +28,8 @@ import {
   getInvoiceDownloadUrl,
   revokeInvoice,
 } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import { useCreateBatchModal } from "../context/CreateBatchModalContext";
 import { SidebarReopenButton } from "../context/SidebarContext";
 
 function formatInr(val: string | number): string {
@@ -66,7 +68,8 @@ function StatusPill({ status }: { status: string }) {
 
 export default function DashboardPage() {
   const { batchId = "" } = useParams<{ batchId: string }>();
-  const navigate = useNavigate();
+  const { isAdmin } = useAuth();
+  const { openCreateBatchModal } = useCreateBatchModal();
   const [batch, setBatch] = useState<BatchRecord | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailLogRecord[]>([]);
@@ -382,10 +385,12 @@ export default function DashboardPage() {
           <span className="breadcrumb-current mono">{batchId}</span>
         </div>
 
-        <Link to="/batches/new" className="btn btn-primary">
-          <Plus size={14} aria-hidden="true" />
-          Create Batch
-        </Link>
+        {isAdmin && (
+          <button type="button" className="btn btn-primary" onClick={openCreateBatchModal}>
+            <Plus size={14} aria-hidden="true" />
+            Create Batch
+          </button>
+        )}
       </header>
 
       <div className="workspace-body">
@@ -465,13 +470,21 @@ export default function DashboardPage() {
                   type="button"
                   role="menuitem"
                   className="popover-item"
+                  disabled={!isAdmin}
+                  title={isAdmin ? undefined : "Admin role required to dispatch email"}
                   onClick={() => {
                     closeActionsMenu();
                     setShowDispatchForm((prev) => !prev);
                   }}
                 >
                   <Mail size={14} aria-hidden="true" />
-                  <span>{showDispatchForm ? "Hide Dispatch Mail" : "Dispatch Mail..."}</span>
+                  <span>
+                    {showDispatchForm
+                      ? "Hide Dispatch Mail"
+                      : isAdmin
+                        ? "Dispatch Mail..."
+                        : "Dispatch Mail (Admin only)"}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -482,19 +495,23 @@ export default function DashboardPage() {
                   <Copy size={14} aria-hidden="true" />
                   <span>Copy Batch Link</span>
                 </button>
-                <div className="popover-sep" role="separator" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="popover-item"
-                  onClick={() => {
-                    closeActionsMenu();
-                    navigate("/batches/new");
-                  }}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  <span>New Batch Job</span>
-                </button>
+                {isAdmin && (
+                  <>
+                    <div className="popover-sep" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="popover-item"
+                      onClick={() => {
+                        closeActionsMenu();
+                        openCreateBatchModal();
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>New Batch Job</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -982,11 +999,12 @@ export default function DashboardPage() {
               <button
                 type="button"
                 className="btn btn-xs"
-                disabled={inspectedInvoice.status !== "COMPLETED"}
+                disabled={!isAdmin || inspectedInvoice.status !== "COMPLETED"}
+                title={isAdmin ? undefined : "Admin role required to revoke invoices"}
                 onClick={() => openRevokeModal(inspectedInvoice)}
               >
                 <Ban size={12} aria-hidden="true" />
-                Revoke Invoice
+                {isAdmin ? "Revoke Invoice" : "Revoke (Admin only)"}
               </button>
             </div>
 

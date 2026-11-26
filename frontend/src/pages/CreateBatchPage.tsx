@@ -8,6 +8,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { requestUploadUrl, uploadCsvToPresignedUrl } from "../api/client";
+import { useAuth } from "../context/AuthContext";
 import { SidebarReopenButton } from "../context/SidebarContext";
 import { PreflightResult, preflightParseCsv } from "../utils/csvPreflight";
 import { SAMPLE_15_CSV, generateSyntheticDemoCsv } from "../utils/sampleCsv";
@@ -22,6 +23,7 @@ function formatInr(val: number): string {
 
 export default function CreateBatchPage() {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [filename, setFilename] = useState<string>("");
@@ -80,7 +82,7 @@ export default function CreateBatchPage() {
     }
   }
 
-  const canLaunch = Boolean(!launching && preflight && preflight.validCount > 0);
+  const canLaunch = Boolean(isAdmin && !launching && preflight && preflight.validCount > 0);
 
   return (
     <div>
@@ -112,6 +114,15 @@ export default function CreateBatchPage() {
             </p>
           </div>
         </div>
+
+        {!isAdmin && (
+          <div className="alert-bar is-warning" role="alert">
+            <AlertTriangle size={15} aria-hidden="true" />
+            <span>
+              Signed in with read-only Auditor role. Batch creation is restricted to Admin accounts.
+            </span>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="alert-bar is-error" role="alert">

@@ -1,3 +1,9 @@
+export interface AuthUser {
+  email: string;
+  role: "Admin" | "Auditor" | string;
+  groups: string[];
+}
+
 export interface BatchRecord {
   batch_id: string;
   filename: string;
@@ -88,14 +94,52 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").
   "",
 );
 
+const AUTH_TOKEN_KEY = "billforge-auth-token";
+
+export function getAuthToken(): string {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setAuthToken(token: string): void {
+  try {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearAuthToken(): void {
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (token && !headers.Authorization && !headers.authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
+    headers,
   });
+
+  if (res.status === 401 && path !== "/api/auth/login") {
+    clearAuthToken();
+    window.dispatchEvent(new Event("billforge:auth-expired"));
+  }
+
   const data = await res.json();
   if (!res.ok && res.status !== 404) {
     throw new Error(data.error || data.message || `Request failed (${res.status})`);
@@ -107,8 +151,28 @@ export async function getHealth(): Promise<{
   status: string;
   mode: string;
   ses_configured?: boolean;
+  auth_provider?: string;
 }> {
   return apiJson("/api/health");
+}
+
+export async function loginApi(
+  email: string,
+  password: string,
+): Promise<{ token: string; user: AuthUser; auth_provider: string }> {
+  const res = await apiJson<{ token: string; user: AuthUser; auth_provider: string }>(
+    "/api/auth/login",
+    {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    },
+  );
+  setAuthToken(res.token);
+  return res;
+}
+
+export async function getCurrentUser(): Promise<{ user: AuthUser; auth_provider: string }> {
+  return apiJson("/api/auth/me");
 }
 
 export async function requestUploadUrl(

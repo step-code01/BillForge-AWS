@@ -1,134 +1,112 @@
 # BillForge
 
-BillForge is an event-driven GST batch invoicing and verification application built on AWS. Users upload a CSV of billing records through the web portal, which triggers parallel serverless workers to generate GST-compliant PDF invoices with embedded QR codes, store them in a private S3 bucket, record SHA-256 checksums in DynamoDB, and optionally email recipients via Amazon SES.
+BillForge is an event-driven GST batch invoicing, delivery, and cryptographic verification system built on serverless AWS services. Teams upload a billing CSV through the web console, trigger parallel Lambda workers over SQS to generate signed A4 PDF invoices with QR verification codes, archive documents in a private S3 bucket, log SHA-256 checksums in DynamoDB, and optionally dispatch invoices via Amazon SES.
 
 ---
 
-## Architecture
+## Project Proposal
 
-```mermaid
-flowchart LR
-    Browser["Web Console (React + Vite)"] -->|"1. POST /api/batches/upload-url"| APIGW["API Gateway (HTTP API v2)"]
-    APIGW --> ApiFn["BillForgeApi Lambda"]
-    ApiFn <-->|"Read signing secret"| SSM["SSM Parameter Store"]
-    ApiFn -->|"2. Pre-Signed PUT URL"| Browser
-    Browser -->|"3. Direct CSV upload"| S3["Private S3 Bucket"]
-    S3 -->|"4. s3:ObjectCreated (uploads/*.csv)"| IngestFn["BillForgeIngest Lambda"]
-    IngestFn -->|"5. Write Batch & QUEUED Invoices"| DDB["DynamoDB (BillForgeTable)"]
-    IngestFn -->|"6. SendMessageBatch"| SQS["SQS Queue"]
-    SQS -.->|"After 3 failed attempts"| DLQ["SQS Dead-Letter Queue"]
-    DLQ -->|"Metric >= 1"| Alarm["CloudWatch Alarm -> SNS Topic"]
-    SQS -->|"7. Event Source Mapping"| WorkerFn["BillForgeWorker Lambda"]
-    WorkerFn -->|"8. PutObject (AES-256)"| S3
-    WorkerFn -->|"9. Update status + pdf_sha256"| DDB
-    WorkerFn -->|"10. Invoice PDF & digest emails"| SES["Amazon SES"]
-    WorkerFn -->|"11. JSON logs & EMF metrics"| CW["CloudWatch Dashboard"]
-    Verifier["Auditor / Recipient"] -->|"12. GET /api/verify/{invoiceId}?sig=..."| APIGW
-```
+### Problem Statement
+Organizations, event committees, and small SaaS teams frequently issue dozens or hundreds of GST invoices at once from spreadsheet exports. Generating PDFs manually or inside a synchronous web server creates slow request timeouts, brittle error handling when a single row is malformed, duplicate manual emailing, and no reliable way for recipients or auditors to confirm later whether an invoice PDF was forged, altered, or cancelled after issue.
 
-### Request and Job Flow
-1. **Upload URL & Direct S3 Transfer**: The browser sends file metadata (and optional auto-email / mailing-list settings) to `POST /api/batches/upload-url`. `BillForgeApi` creates a `PENDING_UPLOAD` batch entry in DynamoDB and returns a 300-second Pre-Signed `PUT` URL so CSV payloads never pass through API Gateway.
-2. **S3 Event Ingestion**: S3 triggers `BillForgeIngest` on `uploads/*.csv`. The handler parses each row using `Decimal` arithmetic (`INTRA` CGST+SGST or `INTER` IGST), computes an HMAC-SHA256 verification signature from the secret stored in SSM Parameter Store, writes `BATCH#` and `INV#` records to DynamoDB, and fans out individual jobs via `sqs:SendMessageBatch`.
-3. **Parallel Worker Rendering**: SQS invokes `BillForgeWorker` (`BatchSize: 5`, `ReportBatchItemFailures` enabled). Each worker renders an A4 PDF with `fpdf2` and an embedded QR code (`qrcode`), computes the PDF's SHA-256 digest, writes the file to `invoices/<batch_id>/<invoice_id>.pdf` (`AES256`), and atomically increments DynamoDB batch counters.
-4. **Delivery & Exports**: If auto-email is enabled, workers email each buyer's PDF via Amazon SES (`SendRawEmail`) and send a completion digest to the configured mailing list when the last invoice finishes. Completed batches can also be downloaded as a single ZIP bundle (`PDFs + audit_manifest.csv`) or CSV manifest via Pre-Signed `GET` URLs.
-5. **Public Verification and Revocation**: Scanning an invoice QR code opens `/verify/<invoice_id>?sig=<hmac>`, which checks the HMAC signature and status against DynamoDB in `O(1)` time. Auditors can also drop a PDF file on the verify page to compare its client-side Web Crypto SHA-256 hash byte-for-byte against `pdf_sha256` in DynamoDB. Organizers can revoke an issued invoice (`POST /api/invoices/{id}/revoke`), causing subsequent QR checks to return `REVOKED` with the revocation reason and timestamp.
+### Objectives
+1. **Asynchronous Batch Processing**: Accept CSV billing uploads directly into private Amazon S3 via short-lived Pre-Signed PUT URLs, then fan out per-invoice PDF rendering across Amazon SQS and AWS Lambda so single bad rows are isolated without blocking a batch.
+2. **Cryptographic Integrity & Revocation**: Sign every invoice record with an HMAC-SHA256 signature backed by AWS SSM Parameter Store, store each generated PDF's binary SHA-256 digest in Amazon DynamoDB, embed a verification QR code in every PDF, and support explicit post-issue revocation (`COMPLETED` -> `REVOKED`).
+3. **Role-Based Access & Least-Privilege Security**: Enforce service-to-service isolation using three prefix-scoped IAM execution roles (one per Lambda) and end-user RBAC (`Admin` vs `Auditor`) using Amazon Cognito User Pools and an API Gateway JWT Authorizer, while keeping `/verify/<invoice_id>` public for QR scans.
+4. **Operational Observability & Automated Provisioning**: Emit structured JSON and CloudWatch Embedded Metric Format (EMF) logs, monitor failed jobs with an SQS Dead-Letter Queue alarm connected to Amazon SNS, and package the entire stack as repeatable Infrastructure as Code (`infra/template.yaml`).
 
 ---
 
-## Course and AWS Mapping (UCS531 / AWS Academy)
+## System Architecture
 
-| Area | Implementation |
-| :--- | :--- |
-| **Compute & Elasticity** | `AWS Lambda` (`api`, `ingest`, `worker`) triggered asynchronously by S3 and SQS, scaling out during batch bursts and costing nothing while idle. |
-| **Storage & Lifecycle** | Private `Amazon S3` bucket (`PublicAccessBlock` enabled, `AES256` encryption) with 300s Pre-Signed URLs and lifecycle rules expiring `uploads/` (30 days) and `exports/` (7 days). |
-| **Messaging & Fault Tolerance** | `Amazon SQS` with `maxReceiveCount: 3` redrive to a Dead-Letter Queue (`billforge-invoice-dlq`), monitored by a CloudWatch Alarm linked to an `Amazon SNS` topic. |
-| **NoSQL Data Modeling** | Single-table `Amazon DynamoDB` (`PK`, `SK`, and `GSI1`) using `PAY_PER_REQUEST` billing, atomic `ADD` counters, and indexed queries for batches, invoices, and email logs. |
-| **IAM & Secrets** | Three separate IAM roles (`ApiHandlerRole`, `BatchIngestRole`, `PdfWorkerRole`) scoped to exact S3 prefixes (`uploads/*`, `invoices/*`, `exports/*`); HMAC secret stored in `AWS SSM Parameter Store` (`/<project>/signing-secret`). |
-| **Observability** | Structured JSON logs and CloudWatch Embedded Metric Format (EMF) custom metrics (`InvoiceRenderDurationMs`, `InvoicesGenerated`, `InvoicesFailed`, `BatchRowCount`) graphed on `billforge-observability`. |
+![BillForge Serverless AWS Architecture](docs/architecture.png)
 
-### Why Lambda instead of EC2?
-Batch invoicing is sporadic: idle most of the time, followed by bursts of 15 to 500 documents. SQS + Lambda parallelizes workers automatically within the AWS Free Tier (`1M` requests/month) without paying for idle EC2 instances or OS maintenance. EC2 Auto Scaling workers would only be needed if single-document jobs exceeded Lambda's 15-minute limit or required heavy browser engines such as Chromium.
+### How the Pipeline Works
+1. **Sign-In & Preflight**: Organizers (`Admin`) and read-only reviewers (`Auditor`) sign in via Amazon Cognito (`USER_PASSWORD_AUTH`) and receive a JWT IdToken verified by API Gateway HTTP API v2. Admins open the Create Batch modal, run client-side CSV validation and GST estimation in the browser, and request a 300-second Pre-Signed PUT URL from `POST /api/batches/upload-url`.
+2. **Direct S3 Upload & Event Ingestion**: The browser uploads the CSV straight to private S3 (`uploads/<batch_id>/<file>.csv`), keeping raw CSV payloads out of API Gateway. An `s3:ObjectCreated` notification triggers `BillForgeIngest`, which validates rows with fixed-point `Decimal` GST arithmetic (`CGST+SGST` for intra-state, `IGST` for inter-state), reads the HMAC key from SSM Parameter Store, writes `BATCH#` and `INV#` records to DynamoDB, and enqueues work via `sqs:SendMessageBatch`.
+3. **Parallel Worker Rendering & Email Delivery**: Amazon SQS invokes `BillForgeWorker` (`BatchSize: 5`, `ReportBatchItemFailures` enabled). Each worker renders an A4 PDF (`fpdf2`) with an embedded verification QR code (`qrcode`), records the PDF's SHA-256 digest, uploads the object to `invoices/<batch_id>/<invoice_id>.pdf` (`AES256`), atomically updates DynamoDB batch counters, and optionally mails buyer PDFs plus a completion digest through Amazon SES (`SendRawEmail`). Failed jobs retry up to 3 times before moving to the DLQ and triggering a CloudWatch Alarm + SNS notification.
+4. **Inspection, Export & Public Verification**: Authorized console users inspect any invoice inside a modal viewer (`GET /api/invoices/{id}/download?inline=1`), download single PDFs or batch ZIP/Audit CSV bundles via 300-second Pre-Signed GET URLs, and (for Admins) revoke invoices or dispatch email digests. Recipients scan the invoice QR code to open `/verify/<invoice_id>?sig=<hmac>` (no sign-in required) and can drop the PDF file into the browser to verify its Web Crypto SHA-256 hash against DynamoDB.
 
----
+### Service Mapping & Security Separation
 
-## Repository Layout
-
-```text
-AWSProject/
-├── backend/
-│   ├── src/
-│   │   ├── common/          # Config + SSM loader, GST Decimal models, HMAC/SHA-256, SES mailer, EMF metrics, storage
-│   │   ├── ingest/          # S3 ObjectCreated handler -> DynamoDB + SQS fan-out
-│   │   ├── worker/          # SQS worker -> fpdf2 PDF/QR generator -> S3 + DDB + SES
-│   │   └── api/             # HTTP API v2 router (upload-url, batches, ZIP/CSV export, mail dispatch, verify)
-│   ├── local_server.py      # Local HTTP server + ThreadPoolExecutor SQS & outbox simulator
-│   └── tests/               # pytest + moto tests (S3, SQS, DynamoDB, SSM, SES)
-├── frontend/                # React 19 + TypeScript + Vite console (Overview, Create Batch, Monitor, History, Verify)
-├── infra/template.yaml      # CloudFormation stack (24 AWS resources, 9 outputs)
-├── scripts/                 # package_lambdas.py, deploy.py, destroy.py
-└── sample_data/             # 15 GST invoice test rows (INTRA CGST+SGST & INTER IGST)
-```
+| Layer | AWS Service | Purpose |
+| :--- | :--- | :--- |
+| **Frontend Hosting** | Amazon S3 (Static Website) | Hosts the React 19 + TypeScript + Vite console bundle. |
+| **User Authentication & RBAC** | Amazon Cognito + API Gateway JWT Authorizer | Separates `Admin` (full create/mail/revoke access) from `Auditor` (read-only inspection, PDF preview, Audit CSV export; `403` on mutations). |
+| **Compute & IAM Isolation** | AWS Lambda (`api`, `ingest`, `worker`) | Three scoped IAM roles: `BatchIngestRole` reads `uploads/*`, `PdfWorkerRole` writes only `invoices/*`, `ApiHandlerRole` issues Pre-Signed URLs and exports. |
+| **Storage & Lifecycle** | Private Amazon S3 (`AES256`) | `PublicAccessBlock` enabled on all objects; lifecycle rules expire raw `uploads/` after 30 days and `exports/` after 7 days. |
+| **Queueing & Fault Tolerance** | Amazon SQS + DLQ + SNS | Decouples burst batches from worker concurrency; redrives failed messages after 3 attempts to `billforge-invoice-dlq` with CloudWatch Alarm alerting. |
+| **Ledger & Secrets** | Amazon DynamoDB + SSM Parameter Store | Single-table design (`PK`, `SK`, `GSI1`) with atomic counters; `/<project>/signing-secret` stored as an SSM parameter. |
+| **Observability** | Amazon CloudWatch | `billforge-observability` dashboard tracking SQS queue/DLQ depth, Lambda errors, `InvoiceRenderDurationMs`, and throughput metrics. |
 
 ---
 
-## Running Locally
+## Cloud Deployment & Demonstration
 
-The backend includes a local simulator (`BILLFORGE_MODE=local`) backed by `backend/.local_data/` (filesystem S3, JSON DynamoDB store, `.eml` outbox, and a 4-thread worker pool).
+### 1. Deploying to AWS
+Configure AWS credentials (`~/.aws/credentials` or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) and run the deployer from the repository root:
 
-### 1. Start the Backend
 ```bash
+backend/.venv/bin/python scripts/deploy.py \
+  --region ap-south-1 \
+  --alert-email ops@example.com \
+  --sender-email verified-sender@example.com
+```
+
+`scripts/deploy.py` bundles Linux x86_64 Lambda dependencies into `dist/lambda_bundle.zip`, deploys `infra/template.yaml` via CloudFormation (`CAPABILITY_NAMED_IAM`), seeds Cognito demo users (`admin@billforge.dev` / `Admin@123` in `Admin`, `auditor@billforge.dev` / `Auditor@123` in `Auditor`), builds the Vite app with `VITE_API_BASE_URL` pointing to API Gateway, syncs `frontend/dist` to S3, and prints the live portal, API, Cognito, SNS, and CloudWatch URLs.
+
+If `--sender-email` is omitted (or unverified in SES), PDF generation completes normally and SES dispatches are recorded as `SIMULATED` in the batch Email Log.
+
+### 2. Working Demonstration Screenshots
+
+#### 1) Create Batch Overlay with CSV Preflight Validation
+![Create Batch Overlay Modal](docs/screenshots/create-batch-overlay.png)
+Clicking **+ Create Batch** opens a modal dialog where organizers drop a billing CSV or load the built-in 15-row GST dataset, inspect client-side GST totals and row validation errors before upload, and choose S3 archival or Amazon SES auto-delivery.
+
+#### 2) Batch Execution Monitor & Ledger Table
+![Batch Execution Monitor](docs/screenshots/batch-dashboard.png)
+Once ingested via S3 and SQS workers, the batch dashboard displays processed PDF counts, worker render latency, total GST billed, batch-level ZIP/Audit CSV/SES actions, and per-invoice `Inspect` + `PDF` controls.
+
+#### 3) Invoice Inspector Overlay with Actions & Inline PDF Preview
+![Invoice Inspector Overlay](docs/screenshots/invoice-inspector.png)
+Clicking any row (or **Inspect**) opens an overlay combining invoice actions (**Download PDF**, **Open Verify Page**, **Copy Verify URL**, **Revoke Invoice**), key tax/SHA-256 metadata, and an inline Pre-Signed PDF viewer rendered directly inside the modal.
+
+---
+
+## Running Locally, Tests & Teardown
+
+### Local Development Mode
+The backend ships with a local AWS simulator (`BILLFORGE_MODE=local` stored in `backend/.local_data/`) emulating S3 folders, DynamoDB records, a 4-thread SQS worker pool, `.eml` mail outbox files, and local HMAC-signed JWT authentication.
+
+```bash
+# Terminal 1: API & Local Worker Simulator (http://127.0.0.1:8000)
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 python3 local_server.py
-```
-Runs on `http://127.0.0.1:8000`.
 
-### 2. Start the Frontend
-```bash
+# Terminal 2: React + Vite Console (http://localhost:5173)
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`.
 
-### 3. Run Tests and Build Check
+Demo sign-in credentials work identically in both Local mode and Cognito on AWS:
+- **Admin**: `admin@billforge.dev` / `Admin@123`
+- **Auditor**: `auditor@billforge.dev` / `Auditor@123`
+
+### Verification Suite
+Run the end-to-end `pytest` + `moto` AWS integration suite (S3, SQS, DynamoDB, SSM, SES, RBAC `401`/`403`/`200`, inline PDF links, and revocation) and the frontend production build:
+
 ```bash
 backend/.venv/bin/pytest -v backend/tests/
 cd frontend && npm run build
 ```
 
----
-
-## Deploying to AWS
-
-Configure your AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`), then run:
+### Stack Teardown
+Empty the storage, portal, and artifacts S3 buckets and delete the CloudFormation stack cleanly:
 
 ```bash
-python3 scripts/deploy.py \
-  --region ap-south-1 \
-  --alert-email you@example.com \
-  --sender-email verified-sender@example.com
+backend/.venv/bin/python scripts/destroy.py --region ap-south-1
 ```
-
-`deploy.py` packages Linux x86_64 Python 3.12 dependencies into `dist/lambda_bundle.zip`, deploys `infra/template.yaml` via CloudFormation (`CAPABILITY_NAMED_IAM`), builds the React bundle with `VITE_API_BASE_URL` set to the live API Gateway URL, uploads the static site to S3, and prints the portal, API, SNS, and CloudWatch URLs.
-
-If `--sender-email` is omitted (or not yet verified in Amazon SES), PDF generation continues normally and email dispatches are logged as `SIMULATED` instead of failing workers.
-
-### Teardown
-Empties the storage, portal, and artifacts S3 buckets and deletes the CloudFormation stack:
-
-```bash
-python3 scripts/destroy.py --region ap-south-1
-```
-
----
-
-## Live Demo Walkthrough
-
-1. **Preflight & Batch Creation**: Open `/batches/new`, load `sample_data/sample_invoices.csv` (or click **Generate 25-Row Demo**), inspect the client-side GST totals and row validation preview, optionally enable Amazon SES delivery + a mailing list, and click **Launch Batch Job**.
-2. **Live Execution & CloudWatch**: Watch progress advance on `/batches/<batch_id>`. On AWS, open the CloudWatch Dashboard (`billforge-observability`) to inspect SQS queue depth, worker invocations, and `InvoiceRenderDurationMs`.
-3. **Private Downloads & Batch Archives**: Click **Export ZIP** to download all PDFs plus `audit_manifest.csv` via a 300-second Pre-Signed URL, or open **Actions** to export the CSV manifest or dispatch emails.
-4. **Two-Layer Verification**: Open **Verify** on any invoice to view the `/verify/<id>?sig=<hmac>` certificate from DynamoDB. Altering a character in `?sig=` triggers `TAMPERED`, and dropping a 1-byte modified PDF into the browser Web Crypto check catches binary tampering immediately.
-5. **IAM, SSM, and DLQ/SNS**: In the AWS Console, inspect the three prefix-scoped IAM roles, `/billforge/signing-secret` in SSM Parameter Store, and the CloudWatch DLQ Alarm wired to SNS.

@@ -12,6 +12,7 @@ import uuid
 import zipfile
 from typing import Any, Optional
 
+from common.auth import DEMO_USERS, extract_auth_user, login_user
 from common.config import Settings, resolve_signing_secret
 from common.mailer import parse_mailing_list, send_batch_digest_email, send_invoice_email
 from common.metrics import log_json
@@ -151,6 +152,10 @@ def handle_request(
     if method == "OPTIONS":
         return {"statusCode": 204, "headers": _CORS_HEADERS, "body": ""}
 
+    auth_provider = (
+        "cognito" if (cfg.mode == "aws" and cfg.cognito_client_id) else "local"
+    )
+
     if method == "GET" and path == "/api/health":
         return _json_response(
             200,
@@ -159,10 +164,100 @@ def handle_request(
                 "service": "BillForge",
                 "mode": cfg.mode,
                 "ses_configured": bool(cfg.ses_sender_email),
+                "auth_provider": auth_provider,
+            },
+        )
+
+    if method == "POST" and path == "/api/auth/login":
+        try:
+            body = _parse_json_body(event)
+        except json.JSONDecodeError:
+            return _json_response(400, {"error": "Invalid JSON body"})
+        email = str(body.get("email") or "").strip()
+        password = str(body.get("password") or "")
+        try:
+            result = login_user(cfg, email, password)
+            return _json_response(200, result)
+        except ValueError as exc:
+            return _json_response(401, {"error": str(exc)})
+
+    verify_match = re.fullmatch(r"/api/verify/([A-Za-z0-9_-]+)", path)
+    if method == "GET" and verify_match:
+        invoice_id = verify_match.group(1)
+        provided_sig = str(query.get("sig") or "").strip()
+        inv = store.get_invoice(invoice_id)
+        if not inv:
+            return _json_response(
+                404,
+                {
+                    "status": "NOT_FOUND",
+                    "verified": False,
+                    "invoice_id": invoice_id,
+                    "message": "No invoice record matches this Invoice ID in the BillForge ledger.",
+                },
+            )
+
+        if not provided_sig:
+            return _json_response(
+                200,
+                {
+                    "status": "TAMPERED",
+                    "verified": False,
+                    "invoice_id": invoice_id,
+                    "message": "Missing cryptographic signature (?sig=). Scan the QR code directly from the invoice PDF.",
+                },
+            )
+
+        signing_secret = resolve_signing_secret(cfg)
+        if verify_signature(inv, provided_sig, signing_secret):
+            if inv.get("status") == "REVOKED":
+                return _json_response(
+                    200,
+                    {
+                        "status": "REVOKED",
+                        "verified": False,
+                        "invoice_id": invoice_id,
+                        "message": "This invoice was revoked by the issuer and is no longer valid.",
+                        "invoice": _public_invoice_view(inv),
+                    },
+                )
+            return _json_response(
+                200,
+                {
+                    "status": "VERIFIED",
+                    "verified": True,
+                    "invoice_id": invoice_id,
+                    "message": "Authentic invoice verified against cryptographic HMAC signature and DynamoDB ledger.",
+                    "invoice": _public_invoice_view(inv),
+                },
+            )
+
+        return _json_response(
+            200,
+            {
+                "status": "TAMPERED",
+                "verified": False,
+                "invoice_id": invoice_id,
+                "message": "Cryptographic signature mismatch! This QR link or invoice record may have been forged or altered.",
+            },
+        )
+
+    auth_user = extract_auth_user(event, cfg)
+    if not auth_user:
+        return _json_response(401, {"error": "Authentication required"})
+
+    if method == "GET" and path == "/api/auth/me":
+        return _json_response(
+            200,
+            {
+                "user": auth_user.to_dict(),
+                "auth_provider": auth_provider,
             },
         )
 
     if method == "POST" and path == "/api/batches/upload-url":
+        if not auth_user.is_admin():
+            return _json_response(403, {"error": "Admin role required for this action"})
         try:
             body = _parse_json_body(event)
         except json.JSONDecodeError:
@@ -319,6 +414,8 @@ def handle_request(
 
     dispatch_match = re.fullmatch(r"/api/batches/([A-Za-z0-9_-]+)/dispatch-emails", path)
     if method == "POST" and dispatch_match:
+        if not auth_user.is_admin():
+            return _json_response(403, {"error": "Admin role required for this action"})
         batch_id = dispatch_match.group(1)
         batch = store.get_batch(batch_id)
         if not batch:
@@ -443,6 +540,8 @@ def handle_request(
 
     revoke_match = re.fullmatch(r"/api/invoices/([A-Za-z0-9_-]+)/revoke", path)
     if method == "POST" and revoke_match:
+        if not auth_user.is_admin():
+            return _json_response(403, {"error": "Admin role required for this action"})
         invoice_id = revoke_match.group(1)
         inv = store.get_invoice(invoice_id)
         if not inv:
@@ -483,67 +582,6 @@ def handle_request(
                 "status": "REVOKED",
                 "revoked_at": updated.get("revoked_at", revoked_at),
                 "revoke_reason": updated.get("revoke_reason", reason),
-            },
-        )
-
-    verify_match = re.fullmatch(r"/api/verify/([A-Za-z0-9_-]+)", path)
-    if method == "GET" and verify_match:
-        invoice_id = verify_match.group(1)
-        provided_sig = str(query.get("sig") or "").strip()
-        inv = store.get_invoice(invoice_id)
-        if not inv:
-            return _json_response(
-                404,
-                {
-                    "status": "NOT_FOUND",
-                    "verified": False,
-                    "invoice_id": invoice_id,
-                    "message": "No invoice record matches this Invoice ID in the BillForge ledger.",
-                },
-            )
-
-        if not provided_sig:
-            return _json_response(
-                200,
-                {
-                    "status": "TAMPERED",
-                    "verified": False,
-                    "invoice_id": invoice_id,
-                    "message": "Missing cryptographic signature (?sig=). Scan the QR code directly from the invoice PDF.",
-                },
-            )
-
-        signing_secret = resolve_signing_secret(cfg)
-        if verify_signature(inv, provided_sig, signing_secret):
-            if inv.get("status") == "REVOKED":
-                return _json_response(
-                    200,
-                    {
-                        "status": "REVOKED",
-                        "verified": False,
-                        "invoice_id": invoice_id,
-                        "message": "This invoice was revoked by the issuer and is no longer valid.",
-                        "invoice": _public_invoice_view(inv),
-                    },
-                )
-            return _json_response(
-                200,
-                {
-                    "status": "VERIFIED",
-                    "verified": True,
-                    "invoice_id": invoice_id,
-                    "message": "Authentic invoice verified against cryptographic HMAC signature and DynamoDB ledger.",
-                    "invoice": _public_invoice_view(inv),
-                },
-            )
-
-        return _json_response(
-            200,
-            {
-                "status": "TAMPERED",
-                "verified": False,
-                "invoice_id": invoice_id,
-                "message": "Cryptographic signature mismatch! This QR link or invoice record may have been forged or altered.",
             },
         )
 

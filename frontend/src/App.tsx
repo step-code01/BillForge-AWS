@@ -3,6 +3,8 @@ import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import {
   FileText,
   Home,
+  LogIn,
+  LogOut,
   Moon,
   PanelLeftClose,
   ShieldCheck,
@@ -10,12 +12,15 @@ import {
 } from "lucide-react";
 import { BatchRecord, getHealth, listBatches } from "./api/client";
 import { BillForgeLogo } from "./components/BillForgeLogo";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { CreateBatchModalProvider } from "./context/CreateBatchModalContext";
 import { SidebarContext } from "./context/SidebarContext";
 import OverviewPage from "./pages/OverviewPage";
 import CreateBatchPage from "./pages/CreateBatchPage";
 import DashboardPage from "./pages/DashboardPage";
 import BatchesPage from "./pages/BatchesPage";
 import VerifyPage from "./pages/VerifyPage";
+import LoginPage from "./pages/LoginPage";
 
 type ThemeMode = "light" | "dark";
 
@@ -40,8 +45,9 @@ function getInitialSidebarCollapsed(): boolean {
   }
 }
 
-export default function App() {
+function ConsoleShell() {
   const location = useLocation();
+  const { user, loading: authLoading, authProvider, signOut } = useAuth();
   const [runtimeMode, setRuntimeMode] = useState<string>("LOCAL");
   const [sesConfigured, setSesConfigured] = useState<boolean>(false);
   const [recentBatches, setRecentBatches] = useState<BatchRecord[]>([]);
@@ -88,10 +94,14 @@ export default function App() {
   }, [applyTheme]);
 
   const loadRecent = useCallback(() => {
+    if (!user) {
+      setRecentBatches([]);
+      return;
+    }
     listBatches()
       .then((items) => setRecentBatches(items.slice(0, 5)))
       .catch(() => {});
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     getHealth()
@@ -109,9 +119,64 @@ export default function App() {
     return () => window.removeEventListener("billforge:batches-updated", handler);
   }, [loadRecent, location.pathname]);
 
+  const isVerifyRoute = location.pathname.startsWith("/verify");
+
+  if (authLoading) {
+    return (
+      <div className="login-shell">
+        <div className="surface-card surface-padded sub-meta">Restoring session...</div>
+      </div>
+    );
+  }
+
+  if (!user && isVerifyRoute) {
+    return (
+      <SidebarContext.Provider value={{ collapsed: false, toggle: () => {} }}>
+        <div className="public-shell">
+          <div className="public-banner">
+            <Link to="/" className="sidebar-brand" style={{ textDecoration: "none" }}>
+              <span className="sidebar-brand-left">
+                <span className="brand-mark" aria-hidden="true">
+                  <BillForgeLogo size={14} />
+                </span>
+                <span>BillForge</span>
+              </span>
+              <span className="env-tag">PUBLIC VERIFY</span>
+            </Link>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => applyTheme(theme === "dark" ? "light" : "dark", true)}
+              >
+                {theme === "dark" ? <Moon size={12} aria-hidden="true" /> : <Sun size={12} aria-hidden="true" />}
+                {theme === "dark" ? "Dark" : "Light"}
+              </button>
+              <Link to="/" className="btn btn-primary btn-xs">
+                <LogIn size={12} aria-hidden="true" />
+                Console Sign In
+              </Link>
+            </div>
+          </div>
+          <main id="main-content" tabIndex={-1}>
+            <Routes>
+              <Route path="/verify" element={<VerifyPage />} />
+              <Route path="/verify/:invoiceId" element={<VerifyPage />} />
+            </Routes>
+          </main>
+        </div>
+      </SidebarContext.Provider>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage runtimeMode={runtimeMode} />;
+  }
+
   return (
     <SidebarContext.Provider value={{ collapsed: sidebarCollapsed, toggle: toggleSidebar }}>
-      <div className={`console-shell ${sidebarCollapsed ? "is-collapsed" : ""}`}>
+      <CreateBatchModalProvider>
+        <div className={`console-shell ${sidebarCollapsed ? "is-collapsed" : ""}`}>
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
@@ -213,35 +278,59 @@ export default function App() {
           </div>
 
           <footer className="sidebar-footer">
+            <div className="user-card">
+              <div className="user-card-row">
+                <span className="mono user-email" title={user.email}>
+                  {user.email}
+                </span>
+                <span className={`role-badge ${user.role === "Admin" ? "is-admin" : ""}`}>
+                  {user.role.toUpperCase()}
+                </span>
+              </div>
+            </div>
+
             <div className="sys-row">
               <span>Runtime</span>
               <strong className="mono">{runtimeMode}</strong>
             </div>
             <div className="sys-row">
+              <span>Auth</span>
+              <strong className="mono">{authProvider.toUpperCase()}</strong>
+            </div>
+            <div className="sys-row">
               <span>Mailer</span>
               <strong className="mono">{sesConfigured ? "SES" : "OUTBOX"}</strong>
             </div>
-            <div className="sys-row">
-              <span>Secrets</span>
-              <strong className="mono">SSM</strong>
-            </div>
 
-            <button
-              type="button"
-              className="theme-toggle"
-              aria-pressed={theme === "dark"}
-              onClick={() => applyTheme(theme === "dark" ? "light" : "dark", true)}
-            >
-              <span className="theme-toggle-label">
-                {theme === "dark" ? (
-                  <Moon size={13} aria-hidden="true" />
-                ) : (
-                  <Sun size={13} aria-hidden="true" />
-                )}
-                <span>Appearance</span>
-              </span>
-              <span className="mono">{theme === "dark" ? "DARK" : "LIGHT"}</span>
-            </button>
+            <div className="sidebar-footer-actions">
+              <button
+                type="button"
+                className="theme-toggle"
+                aria-pressed={theme === "dark"}
+                onClick={() => applyTheme(theme === "dark" ? "light" : "dark", true)}
+              >
+                <span className="theme-toggle-label">
+                  {theme === "dark" ? (
+                    <Moon size={13} aria-hidden="true" />
+                  ) : (
+                    <Sun size={13} aria-hidden="true" />
+                  )}
+                  <span>{theme === "dark" ? "Dark" : "Light"}</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="theme-toggle"
+                onClick={signOut}
+                title="Sign out"
+              >
+                <span className="theme-toggle-label">
+                  <LogOut size={13} aria-hidden="true" />
+                  <span>Sign Out</span>
+                </span>
+              </button>
+            </div>
           </footer>
         </aside>
 
@@ -257,7 +346,16 @@ export default function App() {
             </Routes>
           </main>
         </div>
-      </div>
+        </div>
+      </CreateBatchModalProvider>
     </SidebarContext.Provider>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <ConsoleShell />
+    </AuthProvider>
   );
 }
