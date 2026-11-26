@@ -75,238 +75,251 @@ export default function VerifyPage() {
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <span className="fig-label">FIG 03 &middot; HMAC-SHA256 + CLIENT WEB CRYPTO AUDIT</span>
-          <h1 className="page-title">Invoice Authenticity Certificate</h1>
-          <p className="page-subtitle">
-            O(1) DynamoDB ledger lookup via API Gateway, paired with zero-upload browser SHA-256
-            binary verification against the authoritative PDF digest.
-          </p>
-        </div>
-      </div>
-
-      <section className="card" aria-labelledby="lookup-heading">
-        <h2 id="lookup-heading" className="section-heading">
-          <Search size={17} aria-hidden="true" />
-          Inspect Ledger Record
-        </h2>
-        <form onSubmit={handleManualSubmit} className="form-row">
-          <div className="field">
-            <label htmlFor="verify-invoice-id">Invoice ID</label>
-            <input
-              id="verify-invoice-id"
-              name="invoice_id"
-              type="text"
-              required
-              placeholder="e.g. INV-A1B2C3D4"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={lookupId}
-              onChange={(e) => setLookupId(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="verify-sig">HMAC Signature (from QR Payload)</label>
-            <input
-              id="verify-sig"
-              name="sig"
-              type="text"
-              placeholder="32-char hex digest"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={lookupSig}
-              onChange={(e) => setLookupSig(e.target.value)}
-            />
-          </div>
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            <ShieldCheck size={16} aria-hidden="true" />
-            Verify Proof
-          </button>
-        </form>
-      </section>
-
-      {error && (
-        <div className="alert-box alert-error" role="alert">
-          <ShieldAlert size={18} aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {loading && (
-        <section className="card">
-          <p className="page-subtitle">Validating cryptographic signature against DynamoDB...</p>
-        </section>
-      )}
-
-      {result && !loading && (
-        <section className="card" aria-labelledby="certificate-heading">
-          <h2 id="certificate-heading" className="visually-hidden">
-            Verification Result
-          </h2>
-
-          {result.status === "VERIFIED" && (
-            <div className="verify-banner verified" role="status">
-              <CheckCircle2 size={26} aria-hidden="true" />
-              <div>
-                <strong style={{ fontSize: "1.05rem", letterSpacing: "-0.01em" }}>
-                  Cryptographic Proof Verified &middot; 0 Discrepancies
-                </strong>
-                <p style={{ margin: "0.2rem 0 0", fontSize: "0.9rem" }}>{result.message}</p>
-              </div>
-            </div>
-          )}
-
-          {result.status === "TAMPERED" && (
-            <div className="verify-banner tampered" role="alert">
-              <AlertOctagon size={26} aria-hidden="true" />
-              <div>
-                <strong style={{ fontSize: "1.05rem", letterSpacing: "-0.01em" }}>
-                  Tamper Warning &middot; HMAC Signature Mismatch
-                </strong>
-                <p style={{ margin: "0.2rem 0 0", fontSize: "0.9rem" }}>{result.message}</p>
-              </div>
-            </div>
-          )}
-
-          {result.status === "NOT_FOUND" && (
-            <div className="verify-banner not-found" role="alert">
-              <ShieldAlert size={26} aria-hidden="true" />
-              <div>
-                <strong style={{ fontSize: "1.05rem", letterSpacing: "-0.01em" }}>
-                  Ledger Record Not Found
-                </strong>
-                <p style={{ margin: "0.2rem 0 0", fontSize: "0.9rem" }}>{result.message}</p>
-              </div>
-            </div>
-          )}
-
-          {result.invoice && (
+      <header className="topbar">
+        <div className="breadcrumb">
+          <span>Operations</span>
+          <span className="breadcrumb-sep">/</span>
+          <span className="breadcrumb-current">QR Verify</span>
+          {routeInvoiceId && (
             <>
-              <div className="kv-grid">
-                <div className="kv-item">
-                  <div className="kv-label">Invoice Number &amp; ID</div>
-                  <div className="kv-val">
-                    <strong>{result.invoice.invoice_number}</strong>{" "}
-                    <span className="chip-mono">{result.invoice.invoice_id}</span>
-                  </div>
-                </div>
-                <div className="kv-item">
-                  <div className="kv-label">Seller (GSTIN)</div>
-                  <div className="kv-val">
-                    <div>{result.invoice.seller_name}</div>
-                    <span className="chip-mono" style={{ marginTop: "0.2rem" }}>
-                      {result.invoice.seller_gstin}
-                    </span>
-                  </div>
-                </div>
-                <div className="kv-item">
-                  <div className="kv-label">Recipient (GSTIN)</div>
-                  <div className="kv-val">
-                    <div>{result.invoice.buyer_name}</div>
-                    <span className="chip-mono" style={{ marginTop: "0.2rem" }}>
-                      {result.invoice.buyer_gstin}
-                    </span>
-                  </div>
-                </div>
-                <div className="kv-item">
-                  <div className="kv-label">Issue / Due Date</div>
-                  <div className="kv-val tabular">
-                    {result.invoice.issue_date} &rarr; {result.invoice.due_date}
-                  </div>
-                </div>
-                <div className="kv-item">
-                  <div className="kv-label">Taxable Value + GST</div>
-                  <div className="kv-val tabular">
-                    {formatInr(result.invoice.subtotal)} + {formatInr(result.invoice.tax_amount)} (
-                    {result.invoice.tax_type} {result.invoice.gst_rate}%)
-                  </div>
-                </div>
-                <div className="kv-item">
-                  <div className="kv-label">Grand Total</div>
-                  <div className="kv-val tabular" style={{ fontSize: "1.15rem", fontWeight: 600 }}>
-                    {formatInr(result.invoice.total_amount)}
-                  </div>
-                </div>
-                <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
-                  <div className="kv-label">Authoritative PDF SHA-256 Digest (DynamoDB)</div>
-                  <div className="kv-val">
-                    <span className="chip-mono" style={{ wordBreak: "break-all" }}>
-                      {result.invoice.pdf_sha256 || "Pending worker completion"}
-                    </span>
-                  </div>
-                </div>
-              </div>
+              <span className="breadcrumb-sep">/</span>
+              <span className="breadcrumb-current mono">{routeInvoiceId}</span>
+            </>
+          )}
+        </div>
+      </header>
 
-              {result.invoice.pdf_sha256 && (
-                <div
-                  style={{
-                    marginBlockStart: "1.35rem",
-                    paddingTop: "1.15rem",
-                    borderTop: "1px solid var(--border)",
-                  }}
-                >
-                  <h3 className="section-heading">
-                    <FileCheck size={17} aria-hidden="true" />
-                    PDF Binary Integrity Check (Browser Web Crypto)
-                  </h3>
-                  <p className="page-subtitle" style={{ marginBottom: "0.85rem" }}>
-                    Select the received PDF file to compute its SHA-256 digest locally in your
-                    browser and compare byte-for-byte against the DynamoDB record.
-                  </p>
+      <div className="workspace-body">
+        <div className="batch-header">
+          <div>
+            <h1 className="page-heading">Cryptographic Invoice Verification</h1>
+            <p className="sub-meta" style={{ margin: "0.2rem 0 0" }}>
+              O(1) DynamoDB ledger lookup via API Gateway + zero-upload browser SHA-256 binary
+              verification.
+            </p>
+          </div>
+        </div>
+
+        <div className="verify-layout">
+          <div className="form-stack">
+            <section className="surface-card surface-padded" aria-labelledby="lookup-heading">
+              <h2 id="lookup-heading" style={{ margin: "0 0 0.8rem", fontSize: "14px", fontWeight: 600 }}>
+                <Search size={14} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+                Ledger Lookup
+              </h2>
+              <form onSubmit={handleManualSubmit} className="form-stack">
+                <div className="field">
+                  <label htmlFor="verify-invoice-id">Invoice ID</label>
                   <input
-                    ref={pdfInputRef}
-                    id="pdf-tamper-input"
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    className="visually-hidden"
-                    onChange={(e) => {
-                      handlePdfTamperFile(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
+                    id="verify-invoice-id"
+                    name="invoice_id"
+                    type="text"
+                    required
+                    placeholder="INV-A1B2C3D4"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={lookupId}
+                    onChange={(e) => setLookupId(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => pdfInputRef.current?.click()}
-                  >
-                    <Upload size={15} aria-hidden="true" />
-                    Verify Received PDF File
-                  </button>
+                </div>
+                <div className="field">
+                  <label htmlFor="verify-sig">HMAC-SHA256 Signature</label>
+                  <input
+                    id="verify-sig"
+                    name="sig"
+                    type="text"
+                    placeholder="32-char hex digest"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={lookupSig}
+                    onChange={(e) => setLookupSig(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary" disabled={loading}>
+                  <ShieldCheck size={14} aria-hidden="true" />
+                  Verify Proof
+                </button>
+              </form>
+            </section>
 
-                  {pdfHash && (
-                    <div
-                      className={`alert-box ${pdfMatch ? "alert-success" : "alert-error"}`}
-                      role="status"
-                      style={{ marginTop: "0.9rem" }}
-                    >
-                      {pdfMatch ? (
-                        <CheckCircle2 size={18} aria-hidden="true" />
-                      ) : (
-                        <AlertOctagon size={18} aria-hidden="true" />
-                      )}
-                      <div>
-                        <strong>
-                          {pdfMatch
-                            ? `SHA-256 Digest Match · 0 Discrepancies (${checkedFileName})`
-                            : `SHA-256 Mismatch · File Altered After Issuance (${checkedFileName})`}
-                        </strong>
-                        <div style={{ marginTop: "0.25rem" }}>
-                          <span className="chip-mono" style={{ wordBreak: "break-all" }}>
-                            Computed: {pdfHash}
-                          </span>
+            {result?.invoice?.pdf_sha256 && (
+              <section className="surface-card surface-padded" aria-labelledby="tamper-heading">
+                <h2 id="tamper-heading" style={{ margin: "0 0 0.45rem", fontSize: "14px", fontWeight: 600 }}>
+                  <FileCheck size={14} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+                  PDF Binary Integrity Check
+                </h2>
+                <p className="sub-meta" style={{ margin: "0 0 0.85rem" }}>
+                  Computes SHA-256 locally via Web Crypto API and compares against DynamoDB.
+                </p>
+                <input
+                  ref={pdfInputRef}
+                  id="pdf-tamper-input"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="visually-hidden"
+                  onChange={(e) => {
+                    handlePdfTamperFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => pdfInputRef.current?.click()}
+                >
+                  <Upload size={13} aria-hidden="true" />
+                  Select PDF File
+                </button>
+
+                {pdfHash && (
+                  <div
+                    className={`alert-bar ${pdfMatch ? "is-success" : "is-error"}`}
+                    role="status"
+                    style={{ marginTop: "0.85rem", marginBottom: 0, alignItems: "flex-start" }}
+                  >
+                    {pdfMatch ? (
+                      <CheckCircle2 size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: "2px" }} />
+                    ) : (
+                      <AlertOctagon size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: "2px" }} />
+                    )}
+                    <div style={{ minInlineSize: 0 }}>
+                      <strong>
+                        {pdfMatch
+                          ? `SHA-256 Match · 0 Discrepancies (${checkedFileName})`
+                          : `SHA-256 Mismatch · File Modified (${checkedFileName})`}
+                      </strong>
+                      <div className="mono" style={{ wordBreak: "break-all", marginTop: "0.2rem" }}>
+                        {pdfHash}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+
+          <div>
+            {error && (
+              <div className="alert-bar is-error" role="alert">
+                <ShieldAlert size={16} aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {loading && (
+              <div className="surface-card surface-padded">
+                <span className="sub-meta">Querying DynamoDB ledger...</span>
+              </div>
+            )}
+
+            {!result && !loading && !error && (
+              <div className="empty-state">
+                <p className="sub-meta" style={{ margin: 0 }}>
+                  Enter an Invoice ID or open a QR verification URL to inspect its cryptographic
+                  certificate.
+                </p>
+              </div>
+            )}
+
+            {result && !loading && (
+              <section className="surface-card surface-padded" aria-labelledby="cert-heading">
+                <h2 id="cert-heading" className="visually-hidden">
+                  Verification Certificate
+                </h2>
+
+                {result.status === "VERIFIED" && (
+                  <div className="alert-bar is-success" role="status">
+                    <CheckCircle2 size={17} aria-hidden="true" />
+                    <div>
+                      <strong>Cryptographic Proof Verified &middot; 0 Discrepancies</strong>
+                      <div style={{ fontSize: "12px" }}>{result.message}</div>
+                    </div>
+                  </div>
+                )}
+
+                {result.status === "TAMPERED" && (
+                  <div className="alert-bar is-error" role="alert">
+                    <AlertOctagon size={17} aria-hidden="true" />
+                    <div>
+                      <strong>Tamper Warning &middot; HMAC Signature Mismatch</strong>
+                      <div style={{ fontSize: "12px" }}>{result.message}</div>
+                    </div>
+                  </div>
+                )}
+
+                {result.status === "NOT_FOUND" && (
+                  <div className="alert-bar" role="alert">
+                    <ShieldAlert size={17} aria-hidden="true" />
+                    <div>
+                      <strong>Ledger Record Not Found</strong>
+                      <div style={{ fontSize: "12px" }}>{result.message}</div>
+                    </div>
+                  </div>
+                )}
+
+                {result.invoice && (
+                  <div className="kv-table">
+                    <div className="kv-cell">
+                      <div className="kv-label">Invoice Number</div>
+                      <div className="kv-value">
+                        {result.invoice.invoice_number}{" "}
+                        <span className="mono" style={{ color: "#71717a" }}>
+                          ({result.invoice.invoice_id})
+                        </span>
+                      </div>
+                    </div>
+                    <div className="kv-cell">
+                      <div className="kv-label">Issue / Due Date</div>
+                      <div className="kv-value tabular">
+                        {result.invoice.issue_date} &rarr; {result.invoice.due_date}
+                      </div>
+                    </div>
+                    <div className="kv-cell">
+                      <div className="kv-label">Seller</div>
+                      <div className="kv-value">
+                        <div>{result.invoice.seller_name}</div>
+                        <div className="mono" style={{ color: "#71717a" }}>
+                          {result.invoice.seller_gstin}
                         </div>
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-        </section>
-      )}
+                    <div className="kv-cell">
+                      <div className="kv-label">Recipient</div>
+                      <div className="kv-value">
+                        <div>{result.invoice.buyer_name}</div>
+                        <div className="mono" style={{ color: "#71717a" }}>
+                          {result.invoice.buyer_gstin}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="kv-cell">
+                      <div className="kv-label">Tax Breakdown</div>
+                      <div className="kv-value tabular">
+                        {formatInr(result.invoice.subtotal)} + {formatInr(result.invoice.tax_amount)}{" "}
+                        ({result.invoice.tax_type} {result.invoice.gst_rate}%)
+                      </div>
+                    </div>
+                    <div className="kv-cell">
+                      <div className="kv-label">Grand Total</div>
+                      <div className="kv-value tabular" style={{ fontWeight: 600 }}>
+                        {formatInr(result.invoice.total_amount)}
+                      </div>
+                    </div>
+                    <div className="kv-cell full-span" style={{ borderBlockEnd: 0 }}>
+                      <div className="kv-label">Authoritative PDF SHA-256 Digest (DynamoDB)</div>
+                      <div className="kv-value mono" style={{ marginTop: "0.25rem" }}>
+                        {result.invoice.pdf_sha256 || "Pending worker completion"}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

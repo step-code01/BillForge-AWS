@@ -171,9 +171,13 @@ class LocalBillForgeHandler(BaseHTTPRequestHandler):
         self._forward_to_api_lambda("PUT")
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
 def main() -> None:
     port = int(os.environ.get("PORT", "8000"))
-    server = ThreadingHTTPServer(("127.0.0.1", port), LocalBillForgeHandler)
+    server = ReusableThreadingHTTPServer(("127.0.0.1", port), LocalBillForgeHandler)
     log_json(
         "INFO",
         "local_server_started",
